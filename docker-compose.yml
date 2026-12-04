@@ -1,0 +1,45 @@
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redis-data:/data
+
+  app:
+    build: .
+    restart: unless-stopped
+    expose:
+      - "3000"
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - STORAGE_DIR=/app/storage
+      - MAX_FILE_SIZE_MB=100
+      - APP_URL=https://${APP_HOSTNAME:?Set APP_HOSTNAME in .env.local and run compose with --env-file .env.local}
+    volumes:
+      - file-storage:/app/storage
+    depends_on:
+      - redis
+
+  haproxy:
+    image: haproxy:lts-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # Only requests for this Host header are served; everything else gets a 421.
+      - APP_HOSTNAME=${APP_HOSTNAME:?Set APP_HOSTNAME in .env.local and run compose with --env-file .env.local}
+    volumes:
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./certs:/certs:ro
+    # HAProxy needs cert + key in a single PEM; build it at startup
+    user: root
+    command: >
+      sh -c "cat /certs/server.pem /certs/server-key.pem > /tmp/server-combined.pem &&
+      exec haproxy -W -db -f /usr/local/etc/haproxy/haproxy.cfg"
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  redis-data:
+  file-storage:

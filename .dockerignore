@@ -1,0 +1,9 @@
+# Keep secrets, host-built artifacts and runtime data out of the Docker build
+# context. Without this, `COPY . .` bakes .env.local (MAX_FILE_SIZE_MB=25) into
+# the prerendered pages and copies the TLS private key (certs/) into the
+# runtime image. HAProxy still gets ./certs via its compose bind mount.
+.env*
+node_modules
+.next
+storage
+certs
