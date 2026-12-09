@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server";
 
-import type { StoredShareRecord } from "@/lib/constants";
+import { DOWNLOAD_WINDOW_SECONDS } from "@/lib/constants";
+import { jsonError, jsonOk } from "@/lib/http";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { getRedis, pingRedis, redisKey } from "@/lib/redis";
-import { deleteEncryptedFile, readEncryptedFile } from "@/lib/storage";
-import { isValidToken } from "@/lib/tokens";
+import { pingRedis } from "@/lib/redis";
+import { consumeShare, restoreShare, writeDownloadSession } from "@/lib/shares";
+import { deleteEncryptedFile, readEncryptedFile, sweepExpiredStorage, writeShareManifest } from "@/lib/storage";
+import { generateToken, isValidToken } from "@/lib/tokens";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 type RouteContext = {
   params: Promise<{ token: string }>;
@@ -24,45 +29,50 @@ export async function POST(request: Request, context: RouteContext) {
   const { token } = await context.params;
 
   if (!isValidToken(token)) {
-    return NextResponse.json({ error: "Invalid token." }, { status: 400 });
+    return jsonError("Invalid token.", 400);
   }
 
   const rateLimit = checkRateLimit(getClientIp(request));
   if (!rateLimit.allowed) {
     return NextResponse.json(
       { error: "Too many requests. Please try again later." },
-      { status: 429, headers: { "Retry-After": String(rateLimit.retryAfter ?? 60) } },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(rateLimit.retryAfter ?? 60),
+          "Cache-Control": "no-store",
+        },
+      },
     );
   }
 
   if (!(await pingRedis())) {
-    return NextResponse.json({ error: "Storage service unavailable." }, { status: 503 });
+    return jsonError("Storage service unavailable.", 503);
   }
 
-  const key = redisKey(token);
-  const raw = await getRedis().get(key);
-  if (!raw) {
-    return NextResponse.json({ error: "Share not found or expired." }, { status: 404 });
+  void sweepExpiredStorage();
+
+  const consumed = await consumeShare(token);
+  if (consumed.status === "corrupt") {
+    return jsonError("Corrupted share data.", 500);
+  }
+  if (consumed.status !== "consumed") {
+    return jsonError("Share not found or expired.", 404);
   }
 
-  await getRedis().del(key);
-
-  let record: StoredShareRecord;
-  try {
-    record = JSON.parse(raw) as StoredShareRecord;
-  } catch {
-    return NextResponse.json({ error: "Corrupted share data." }, { status: 500 });
+  const { record, raw } = consumed;
+  if (!record.ciphertext) {
+    return jsonError("Corrupted share data.", 500);
   }
 
-  if (record.hasFile) {
+  if (record.hasFile && record.fileIv && !record.files?.length) {
     const fileBuffer = await readEncryptedFile(token);
     await deleteEncryptedFile(token);
-
     if (!fileBuffer) {
-      return NextResponse.json({ error: "Share not found or expired." }, { status: 404 });
+      return jsonError("Share not found or expired.", 404);
     }
 
-    return NextResponse.json({
+    return jsonOk({
       type: "note",
       ciphertext: record.ciphertext,
       iv: record.iv,
@@ -72,7 +82,30 @@ export async function POST(request: Request, context: RouteContext) {
     });
   }
 
-  return NextResponse.json({
+  if (record.files && record.files.length > 0) {
+    const ticket = generateToken();
+    try {
+      await writeDownloadSession(
+        token,
+        { ticket, files: record.files },
+        DOWNLOAD_WINDOW_SECONDS,
+      );
+      await writeShareManifest(token, Date.now() + DOWNLOAD_WINDOW_SECONDS * 1000);
+    } catch {
+      await restoreShare(token, raw, DOWNLOAD_WINDOW_SECONDS).catch(() => undefined);
+      return jsonError("Failed to open share.", 500);
+    }
+
+    return jsonOk({
+      type: "note",
+      ciphertext: record.ciphertext,
+      iv: record.iv,
+      files: record.files.map((file, index) => ({ index, size: file.size })),
+      downloadTicket: ticket,
+    });
+  }
+
+  return jsonOk({
     type: "note",
     ciphertext: record.ciphertext,
     iv: record.iv,

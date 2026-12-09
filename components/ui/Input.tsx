@@ -15,10 +15,10 @@ export function Input({ label, error, id, className = "", ...props }: InputProps
       <FieldLabel>{label}</FieldLabel>
       <input
         id={inputId}
-        className={`w-full rounded-md border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-xs transition placeholder:text-slate-400 hover:border-slate-300 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15 ${error ? "border-red-300 focus:border-red-400 focus:ring-red-100" : ""} ${className}`}
+        className={`w-full rounded-lg border border-edge bg-input px-3.5 py-2.5 text-sm text-foreground transition placeholder:text-muted hover:border-edge-strong focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/15 disabled:cursor-not-allowed disabled:opacity-60 ${error ? "border-danger focus:border-danger focus:ring-danger/15" : ""} ${className}`}
         {...props}
       />
-      {error ? <span className="text-xs text-red-600">{error}</span> : null}
+      {error ? <span className="text-xs text-danger">{error}</span> : null}
     </label>
   );
 }

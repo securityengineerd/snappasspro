@@ -8,12 +8,12 @@ type FieldLabelProps = {
 
 export function FieldLabel({ children, hint }: FieldLabelProps) {
   return (
-    <span className="block text-sm font-medium text-slate-800">
+    <span className="block text-sm font-medium text-foreground">
       {children}
       {hint ? (
         <>
           {" "}
-          <span className="font-normal text-slate-500">{hint}</span>
+          <span className="font-normal text-muted">{hint}</span>
         </>
       ) : null}
     </span>

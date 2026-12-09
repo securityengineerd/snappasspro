@@ -13,7 +13,6 @@ services:
     environment:
       - REDIS_URL=redis://redis:6379
       - STORAGE_DIR=/app/storage
-      - MAX_FILE_SIZE_MB=100
       - APP_URL=https://${APP_HOSTNAME:?Set APP_HOSTNAME in .env.local and run compose with --env-file .env.local}
     volumes:
       - file-storage:/app/storage

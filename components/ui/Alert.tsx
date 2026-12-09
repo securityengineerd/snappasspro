@@ -11,15 +11,15 @@ type AlertProps = {
 };
 
 const variantClasses: Record<AlertVariant, string> = {
-  info: "border-brand-200/70 bg-brand-50/60 text-slate-700",
-  error: "border-red-200 bg-red-50 text-red-700",
-  success: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  info: "border-info-border bg-info-bg text-info-fg",
+  error: "border-error-border bg-error-bg text-error-fg",
+  success: "border-success-border bg-success-bg text-success-fg",
 };
 
 const iconClasses: Record<AlertVariant, string> = {
-  info: "text-brand-600",
-  error: "text-red-500",
-  success: "text-emerald-600",
+  info: "text-accent",
+  error: "text-danger",
+  success: "text-success-fg",
 };
 
 const defaultIcons = {
@@ -33,7 +33,7 @@ export function Alert({ children, variant = "info", icon }: AlertProps) {
 
   return (
     <div
-      className={`flex gap-3 rounded-md border px-4 py-3 text-sm leading-relaxed ${variantClasses[variant]}`}
+      className={`flex gap-3 rounded-lg border px-4 py-3 text-sm leading-relaxed ${variantClasses[variant]}`}
     >
       <span aria-hidden className={`mt-0.5 shrink-0 [&>svg]:h-4 [&>svg]:w-4 ${iconClasses[variant]}`}>
         {icon ?? <DefaultIcon />}

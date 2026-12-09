@@ -24,6 +24,10 @@ export function redisKey(token: string): string {
   return `${REDIS_PREFIX}${token}`;
 }
 
+export function downloadKey(token: string): string {
+  return `${REDIS_PREFIX}dl:${token}`;
+}
+
 export async function pingRedis(): Promise<boolean> {
   try {
     const result = await getRedis().ping();

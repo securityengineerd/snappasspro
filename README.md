@@ -5,9 +5,9 @@ A Snappass-inspired web application for one-time, zero-knowledge sharing of cred
 ## Features
 
 - **Zero-knowledge encryption** — Data is encrypted in the browser with AES-256-GCM before upload. The decryption key lives in the URL fragment (`#key`) and is never sent to the server.
-- **One-time reveal** — Recipients must click "Reveal secret" to fetch content. After viewing, the share is permanently deleted.
-- **Three share types** — Credentials, credit cards, and files (up to 25 MB).
-- **TTL expiry** — Links expire after 1 hour, 1 day, or 1 week if never viewed.
+- **One-time reveal** — Recipients must click "Reveal secret" to fetch content. The link works once. File downloads stay available for 6 hours after that.
+- **Notes and files** — A secret note, up to 10 files, or both. Files can total 1 GB.
+- **TTL expiry** — Unopened links expire after 1 hour, 1 day, or 1 week. After a file share is opened, the files can be downloaded for 6 hours.
 
 ## Quick start
 
@@ -49,27 +49,42 @@ If `APP_HOSTNAME` is missing, Compose stops with an error instead of starting. U
 | `REDIS_PORT` | `6379` | Redis port |
 | `REDIS_DB` | `0` | Redis database number |
 | `STORAGE_DIR` | `./storage` | Directory for encrypted file blobs |
-| `MAX_FILE_SIZE_MB` | `25` | Maximum upload size in MB |
 | `APP_URL` | — | Public app URL (optional) |
 | `APP_HOSTNAME` | — | Docker only: public hostname HAProxy serves, no scheme or port (required by `docker-compose.yml`) |
 
 ## Security model
 
-1. Sender's browser generates a random AES-256-GCM key and encrypts the payload.
-2. Only ciphertext is uploaded to the server (files stored on disk, text/card data in Redis).
+1. Sender's browser generates a random AES-256-GCM key and encrypts the note.
+2. Each file is encrypted in 8 MB chunks (12-byte IV plus ciphertext). Only ciphertext is uploaded. File names stay inside the encrypted note; the server stores sizes so it can enforce the 10-file, 1 GB limit.
 3. The share link is `{origin}/s/{token}#{key}` — the fragment is not sent to the server per RFC 3986.
-4. Recipient clicks reveal → server returns ciphertext and deletes all stored data.
+4. Recipient clicks reveal → the server returns the encrypted note once and deletes the share record. File ciphertext is streamed with a short-lived download ticket and removed after 6 hours.
 5. Recipient's browser decrypts locally using the key from the URL fragment.
 
 ## API
 
 ### `POST /api/shares`
 
-Create a share. Accepts JSON for credentials/credit cards or `multipart/form-data` for files.
+Create a note. JSON body: `type` (`note`), `ciphertext`, `iv`, `ttl`, and optional `files` (`[{ "size": number }]`, at most 10 files totaling 1 GB). A share with files stays incomplete until every chunk is stored.
+
+### `PUT /api/shares/:token/files/:index/chunks/:chunk`
+
+Upload one encrypted chunk as `application/octet-stream`. The body is a 12-byte IV followed by AES-256-GCM ciphertext for at most 8 MB of plaintext.
+
+### `POST /api/shares/:token/complete`
+
+Mark an upload ready once every chunk is present. The share link is only shown after this succeeds.
+
+### `DELETE /api/shares/:token`
+
+Discard an in-progress upload and its chunks.
 
 ### `POST /api/shares/:token/reveal`
 
-Retrieve and delete a share. Returns encrypted payload for client-side decryption.
+Return the encrypted note and burn the one-time link. File shares also return `downloadTicket` and the byte size of each file.
+
+### `GET /api/shares/:token/files/:index`
+
+Stream one encrypted file. Send the ticket in the `X-Download-Ticket` header. The browser decrypts the stream locally.
 
 ## Disclaimer
 

@@ -1,26 +1,83 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  color-scheme: light;
+  --background: #e8e9e9;
+  --foreground: #101213;
+  --surface: #ffffff;
+  --surface-muted: #f3f4f4;
+  --muted: #5c5e60;
+  --edge: #e1e2e3;
+  --edge-strong: #c5c7c8;
+  --input: #ffffff;
+  --card-edge: #e1e2e3;
+  --accent: #4e46f1;
+  --accent-hover: #3c35d4;
+  --accent-foreground: #ffffff;
+  --danger: #dc2626;
+  --info-bg: #f1f0fe;
+  --info-border: #d9d6fc;
+  --info-fg: #1c1a2e;
+  --error-bg: #fef2f2;
+  --error-border: #fecaca;
+  --error-fg: #b91c1c;
+  --success-bg: #ecfdf3;
+  --success-border: #bbf7d0;
+  --success-fg: #166534;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  /* Sampled from the SnapPass Pro card: page #1d1e1e, card #101213, borders #242627, button #4e46f1. */
+  --background: #1d1e1e;
+  --foreground: #ffffff;
+  --surface: #101213;
+  --surface-muted: #1a1c1d;
+  --muted: #a1a1a1;
+  --edge: #242627;
+  --edge-strong: #3a3c3e;
+  --input: #101213;
+  --card-edge: #101213;
+  --accent: #4e46f1;
+  --accent-hover: #625bf3;
+  --accent-foreground: #ffffff;
+  --danger: #fca5a5;
+  --info-bg: rgb(78 70 241 / 0.16);
+  --info-border: rgb(78 70 241 / 0.38);
+  --info-fg: #e4e2ff;
+  --error-bg: rgb(248 113 113 / 0.12);
+  --error-border: rgb(248 113 113 / 0.38);
+  --error-fg: #fecaca;
+  --success-bg: rgb(52 211 153 / 0.12);
+  --success-border: rgb(52 211 153 / 0.34);
+  --success-fg: #bbf7d0;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-muted: var(--muted);
+  --color-edge: var(--edge);
+  --color-edge-strong: var(--edge-strong);
+  --color-input: var(--input);
+  --color-card-edge: var(--card-edge);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-danger: var(--danger);
+  --color-info-bg: var(--info-bg);
+  --color-info-border: var(--info-border);
+  --color-info-fg: var(--info-fg);
+  --color-error-bg: var(--error-bg);
+  --color-error-border: var(--error-border);
+  --color-error-fg: var(--error-fg);
+  --color-success-bg: var(--success-bg);
+  --color-success-border: var(--success-border);
+  --color-success-fg: var(--success-fg);
   --font-sans: var(--font-titillium-web);
   --font-mono: var(--font-geist-mono);
-}
-
-/* Brand accent (teal) — change these to re-skin the whole app. */
-@theme {
-  --color-brand-50: #f0fdfa;
-  --color-brand-100: #ccfbf1;
-  --color-brand-200: #99f6e4;
-  --color-brand-300: #5eead4;
-  --color-brand-500: #14b8a6;
-  --color-brand-600: #0d9488;
-  --color-brand-700: #0f766e;
 
   /* Titillium Web ships no 500 weight, so `font-medium` would silently render as 400. */
   --font-weight-medium: 600;
@@ -41,33 +98,26 @@
 
 body {
   background-color: var(--background);
-  /* Soft brand glow behind the header/form. no-repeat so it doesn't tile on tall pages. */
-  background-image: radial-gradient(
-    60rem 26rem at 50% -6rem,
-    rgb(20 184 166 / 0.12),
-    transparent 70%
-  );
-  background-repeat: no-repeat;
   color: var(--foreground);
   font-family: var(--font-titillium-web), system-ui, sans-serif;
 }
 
-/* Faint dot grid that fades out away from the top-centre of the viewport. */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background-image: radial-gradient(circle at 1px 1px, rgb(15 23 42 / 0.1) 1px, transparent 0);
-  background-size: 24px 24px;
-  mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, #000 0%, transparent 75%);
-}
-
 ::selection {
-  background: rgb(20 184 166 / 0.25);
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
 code {
   font-family: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+.theme-icon-sun {
+  display: none;
+}
+
+[data-theme="dark"] .theme-icon-sun {
+  display: block;
+}
+
+[data-theme="dark"] .theme-icon-moon {
+  display: none;
 }

@@ -1,259 +1,226 @@
 "use client";
 
-import { FileText, FileUp, LoaderCircle, LockKeyhole, ShieldCheck, X } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { ExpirationSelect } from "@/components/ExpirationSelect";
+import { FileUpload, type UploadListItem } from "@/components/FileUpload";
 import { ShareLinkResult } from "@/components/ShareLinkResult";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { FieldLabel } from "@/components/ui/FieldLabel";
 import { Textarea } from "@/components/ui/Textarea";
-import { DEFAULT_TTL, MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_MB } from "@/lib/constants";
 import {
-  base64UrlToBytes,
-  buildShareLink,
-  encryptData,
-  encryptWithKey,
-  generateEncryptionKey,
-} from "@/lib/crypto";
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
+  DEFAULT_TTL,
+  DOWNLOAD_WINDOW_LABEL,
+  MAX_FILE_COUNT,
+  MAX_TOTAL_SIZE_BYTES,
+} from "@/lib/constants";
+import { formatBytesLabel } from "@/lib/format-bytes";
+import { createNoteShare, type SharePhase } from "@/lib/share-client";
 
 export function ShareForm() {
   const [text, setText] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<UploadListItem[]>([]);
   const [ttl, setTtl] = useState<number>(DEFAULT_TTL);
   const [shareLink, setShareLink] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [dragOver, setDragOver] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [phase, setPhase] = useState<SharePhase | null>(null);
+  const submitting = useRef(false);
+  const filesRef = useRef<UploadListItem[]>([]);
 
-  function validateAndSet(selected: File | null) {
-    if (!selected) return;
-    if (selected.size > MAX_FILE_SIZE_BYTES) {
-      setError(`File must be ${MAX_FILE_SIZE_MB} MB or smaller.`);
-      return;
+  function addFiles(incoming: File[]) {
+    if (loading || incoming.length === 0) return;
+
+    const current = filesRef.current;
+    const problems: string[] = [];
+    const accepted: UploadListItem[] = [];
+    let count = current.length;
+    let total = current.reduce((sum, item) => sum + item.file.size, 0);
+
+    for (const file of incoming) {
+      if (file.size <= 0) {
+        problems.push(`${file.name} is empty and was skipped.`);
+        continue;
+      }
+      if (count >= MAX_FILE_COUNT) {
+        problems.push(`You can attach up to ${MAX_FILE_COUNT} files.`);
+        break;
+      }
+      if (total + file.size > MAX_TOTAL_SIZE_BYTES) {
+        problems.push(
+          `${file.name} would exceed the ${formatBytesLabel(MAX_TOTAL_SIZE_BYTES)} total limit.`,
+        );
+        continue;
+      }
+      accepted.push({
+        id: crypto.randomUUID(),
+        file,
+        progress: 0,
+        status: "ready",
+      });
+      count += 1;
+      total += file.size;
     }
+
+    if (accepted.length > 0) {
+      const next = [...current, ...accepted];
+      filesRef.current = next;
+      setFiles(next);
+    }
+    setError(problems[0] ?? null);
+  }
+
+  function removeFile(id: string) {
+    if (loading) return;
+    const next = filesRef.current.filter((item) => item.id !== id);
+    filesRef.current = next;
+    setFiles(next);
     setError(null);
-    setFile(selected);
+  }
+
+  function handleCancel() {
+    if (loading) return;
+    filesRef.current = [];
+    setFiles([]);
+    setText("");
+    setError(null);
   }
 
   function handleReset() {
+    filesRef.current = [];
     setShareLink(null);
     setError(null);
     setText("");
-    setFile(null);
+    setFiles([]);
+    setPhase(null);
   }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (submitting.current) return;
 
-    if (!text.trim() && !file) {
+    const trimmed = text.trim();
+    if (!trimmed && files.length === 0) {
       setError("Enter a message or attach a file to share.");
       return;
     }
+    if (trimmed.length > 1_000_000) {
+      setError("Message must be 1,000,000 characters or less.");
+      return;
+    }
+    const total = files.reduce((sum, item) => sum + item.file.size, 0);
+    if (files.length > MAX_FILE_COUNT || total > MAX_TOTAL_SIZE_BYTES) {
+      setError(
+        `Attachments must be ${MAX_FILE_COUNT} files or fewer and ${formatBytesLabel(MAX_TOTAL_SIZE_BYTES)} or less in total.`,
+      );
+      return;
+    }
 
+    submitting.current = true;
     setLoading(true);
     setError(null);
+    setPhase(files.length > 0 ? "encrypting" : null);
 
     try {
-      const fileMeta = file
-        ? {
-            name: file.name,
-            mime: file.type || "application/octet-stream",
-            size: file.size,
-          }
-        : undefined;
-
-      const envelope = JSON.stringify({
-        type: "note",
-        payload: { text: text.trim(), fileMeta },
+      const link = await createNoteShare({
+        text: trimmed,
+        ttl,
+        files: filesRef.current.map((item) => ({ id: item.id, file: item.file })),
+        onPhase: setPhase,
+        onFileProgress: (id, progress, status) => {
+          setFiles((current) =>
+            current.map((item) =>
+              item.id === id
+                ? { ...item, progress, status, startedAt: item.startedAt ?? Date.now() }
+                : item,
+            ),
+          );
+        },
       });
-
-      const key = await generateEncryptionKey();
-      const encrypted = await encryptWithKey(envelope, key);
-
-      if (file) {
-        const fileBuffer = await file.arrayBuffer();
-        const encryptedFile = await encryptWithKey(fileBuffer, key);
-
-        const formData = new FormData();
-        formData.append("type", "note");
-        formData.append("ciphertext", encrypted.ciphertext);
-        formData.append("iv", encrypted.iv);
-        formData.append("fileIv", encryptedFile.iv);
-        formData.append("ttl", String(ttl));
-        formData.append("fileMeta", JSON.stringify(fileMeta));
-        formData.append(
-          "encryptedBlob",
-          new Blob([new Uint8Array(base64UrlToBytes(encryptedFile.ciphertext))], {
-            type: "application/octet-stream",
-          }),
-          "encrypted.bin",
-        );
-
-        const response = await fetch("/api/shares", { method: "POST", body: formData });
-        if (!response.ok) {
-          const data = await response.json().catch(() => ({}));
-          throw new Error(data.error ?? "Failed to create share.");
-        }
-
-        const data = await response.json();
-        setShareLink(buildShareLink(data.token, key));
-      } else {
-        const response = await fetch("/api/shares", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            type: "note",
-            ciphertext: encrypted.ciphertext,
-            iv: encrypted.iv,
-            ttl,
-          }),
-        });
-
-        if (!response.ok) {
-          const data = await response.json().catch(() => ({}));
-          throw new Error(data.error ?? "Failed to create share.");
-        }
-
-        const data = await response.json();
-        setShareLink(buildShareLink(data.token, key));
-      }
+      filesRef.current = [];
+      setFiles([]);
+      setShareLink(link);
     } catch (submitError) {
+      const reset = filesRef.current.map((item) => ({
+        ...item,
+        status: "ready" as const,
+        progress: 0,
+        startedAt: undefined,
+      }));
+      filesRef.current = reset;
+      setFiles(reset);
       setError(submitError instanceof Error ? submitError.message : "Something went wrong.");
     } finally {
+      submitting.current = false;
       setLoading(false);
+      setPhase(null);
     }
   }
 
+  const busyLabel =
+    phase === "encrypting"
+      ? "Encrypting…"
+      : phase === "uploading"
+        ? "Uploading…"
+        : phase === "finishing"
+          ? "Finishing…"
+          : "Creating link…";
+
   return (
-    <Card className="w-full max-w-xl">
-      <div className="mb-7 border-b border-slate-100 pb-6">
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-          Generate Secure Link
-        </h1>
-        <p className="mt-2.5 text-[15px] leading-relaxed text-slate-600">
-          SnapPass Pro is an enhanced instance of SnapPass used to send small files and sensitive
-          information. When you click the link, content is displayed one time only and then
-          permanently erased. Try it out!
+    <Card className="w-full">
+      <div className="mb-5">
+        <h1 className="text-lg font-semibold tracking-tight text-foreground">SnapPass Pro</h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          SnapPass Pro is an enhanced instance of SnapPass used to send sensitive information and
+          files. Attach up to {MAX_FILE_COUNT} files, {formatBytesLabel(MAX_TOTAL_SIZE_BYTES)} in
+          total. Opening the link works once. Notes are erased immediately, and files stay
+          available to download for {DOWNLOAD_WINDOW_LABEL}.
         </p>
       </div>
 
       {shareLink ? (
         <ShareLinkResult link={shareLink} onReset={handleReset} />
       ) : (
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={handleSubmit} className="space-y-4">
           <Textarea
             id="share-content"
-            label="Share Content:"
+            label="Input Sensitive Details"
+            hint="(Optional)"
             value={text}
             onChange={(event) => setText(event.target.value)}
-            placeholder="Paste passwords, credentials, credit card details, notes, or anything you need to share securely..."
-            rows={8}
+            placeholder="Passwords, credentials, notes, or anything else to share securely…"
+            rows={4}
+            disabled={loading}
             className="font-mono text-sm"
           />
 
-          <div className="space-y-2">
-            <FieldLabel hint="(optional)">File Attachment</FieldLabel>
-            <div
-              role="button"
-              tabIndex={0}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  inputRef.current?.click();
-                }
-              }}
-              onDragOver={(event) => {
-                event.preventDefault();
-                setDragOver(true);
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(event) => {
-                event.preventDefault();
-                setDragOver(false);
-                validateAndSet(event.dataTransfer.files[0] ?? null);
-              }}
-              onClick={() => inputRef.current?.click()}
-              className={`group cursor-pointer rounded-lg border-2 border-dashed px-4 py-7 text-center transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/20 ${
-                dragOver
-                  ? "border-brand-500 bg-brand-50"
-                  : "border-slate-200 bg-slate-50/60 hover:border-brand-300 hover:bg-brand-50/50"
-              }`}
-            >
-              <input
-                ref={inputRef}
-                type="file"
-                className="hidden"
-                onChange={(event) => validateAndSet(event.target.files?.[0] ?? null)}
-              />
-              <span
-                aria-hidden
-                className={`mx-auto grid h-11 w-11 place-items-center rounded-full bg-white shadow-sm ring-1 transition-colors ${
-                  dragOver
-                    ? "text-brand-600 ring-brand-300"
-                    : "text-slate-500 ring-slate-200 group-hover:text-brand-600 group-hover:ring-brand-200"
-                }`}
-              >
-                <FileUp className="h-5 w-5" />
-              </span>
-              <p className="mt-3 text-sm text-slate-700">
-                Drop a file here or{" "}
-                <span className="font-medium text-brand-700 underline decoration-brand-300 underline-offset-2">
-                  click to browse
-                </span>
-              </p>
-              <p className="mt-1 text-xs text-slate-500">Maximum {MAX_FILE_SIZE_MB} MB</p>
-            </div>
+          <ExpirationSelect value={ttl} onChange={setTtl} disabled={loading} />
 
-            {file ? (
-              <div className="flex items-center gap-3 rounded-md border border-slate-200 bg-white px-3.5 py-3 shadow-xs">
-                <span
-                  aria-hidden
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-brand-50 text-brand-700"
-                >
-                  <FileText className="h-4 w-4" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-slate-900">{file.name}</p>
-                  <p className="text-xs text-slate-500">{formatBytes(file.size)}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setFile(null)}
-                  className="rounded-md p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-                  aria-label="Remove file"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            ) : null}
-          </div>
-
-          <ExpirationSelect value={ttl} onChange={setTtl} />
+          <FileUpload items={files} onFiles={addFiles} onRemove={removeFile} disabled={loading} />
 
           {error ? <Alert variant="error">{error}</Alert> : null}
 
-          <Alert icon={<ShieldCheck />}>
-            Content is encrypted in your browser before upload. The server only stores ciphertext.
-          </Alert>
+          <p className="text-xs leading-relaxed text-muted">
+            Encrypted in your browser before upload. The server only stores ciphertext.
+          </p>
 
-          <Button type="submit" disabled={loading} className="w-full">
-            {loading ? (
-              <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden />
-            ) : (
-              <LockKeyhole className="h-4 w-4" aria-hidden />
-            )}
-            {loading ? "Generating link..." : "Generate secure link"}
-          </Button>
+          <div className="flex gap-3">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={handleCancel}
+              disabled={loading}
+              className="flex-1"
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={loading} className="flex-1">
+              {loading ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : null}
+              {loading ? busyLabel : "Create link"}
+            </Button>
+          </div>
         </form>
       )}
     </Card>

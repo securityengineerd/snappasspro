@@ -24,7 +24,7 @@ export function ShareLinkResult({ link, onReset }: ShareLinkResultProps) {
   return (
     <div className="space-y-4">
       <Alert variant="success">
-        Your secure link is ready. It can only be viewed once, then it will be permanently deleted.
+        Your secure link is ready. It can only be opened once.
       </Alert>
 
       <div className="space-y-2">
@@ -33,7 +33,7 @@ export function ShareLinkResult({ link, onReset }: ShareLinkResultProps) {
           <input
             readOnly
             value={link}
-            className="min-w-0 flex-1 rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15"
+            className="min-w-0 flex-1 rounded-lg border border-edge bg-input px-3.5 py-2.5 text-sm text-foreground focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/15"
           />
           <Button variant="secondary" onClick={handleCopy} aria-label="Copy link">
             {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}

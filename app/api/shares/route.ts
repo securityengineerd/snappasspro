@@ -1,98 +1,88 @@
-import { NextResponse } from "next/server";
-
-import { MAX_FILE_SIZE_BYTES } from "@/lib/constants";
+import { DOWNLOAD_WINDOW_LABEL, MAX_FILE_COUNT, MAX_TOTAL_SIZE_BYTES } from "@/lib/constants";
+import { formatBytesLabel } from "@/lib/format-bytes";
+import { jsonError, jsonOk } from "@/lib/http";
 import { getRedis, pingRedis, redisKey } from "@/lib/redis";
-import { writeEncryptedFile } from "@/lib/storage";
+import { sweepExpiredStorage, writeShareManifest } from "@/lib/storage";
 import { generateToken } from "@/lib/tokens";
-import { createShareSchema } from "@/lib/validation";
+import { createShareSchema, totalFileBytes } from "@/lib/validation";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   if (!(await pingRedis())) {
-    return NextResponse.json({ error: "Storage service unavailable." }, { status: 503 });
+    return jsonError("Storage service unavailable.", 503);
   }
 
-  const contentType = request.headers.get("content-type") ?? "";
+  void sweepExpiredStorage();
 
+  let body: unknown;
   try {
-    if (contentType.includes("multipart/form-data")) {
-      return handleMultipartCreate(request);
-    }
-    return handleJsonCreate(request);
+    body = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+    return jsonError("Invalid request.", 400);
   }
-}
 
-async function handleJsonCreate(request: Request) {
-  const body = await request.json();
+  const declaredFiles =
+    body && typeof body === "object" && "files" in body
+      ? (body as { files?: unknown }).files
+      : undefined;
+  if (declaredFiles !== undefined && !Array.isArray(declaredFiles)) {
+    return jsonError("Invalid share payload.", 400);
+  }
+  const fileList = Array.isArray(declaredFiles) ? declaredFiles : [];
+  if (fileList.length > MAX_FILE_COUNT) {
+    return jsonError(`You can attach up to ${MAX_FILE_COUNT} files.`, 400);
+  }
+  let declaredTotal = 0;
+  for (const file of fileList) {
+    const size =
+      file && typeof file === "object" && typeof (file as { size?: unknown }).size === "number"
+        ? (file as { size: number }).size
+        : 0;
+    declaredTotal += size;
+    if (size > MAX_TOTAL_SIZE_BYTES || declaredTotal > MAX_TOTAL_SIZE_BYTES) {
+      return jsonError(
+        `Files exceed the ${formatBytesLabel(MAX_TOTAL_SIZE_BYTES)} total limit.`,
+        400,
+      );
+    }
+  }
+
   const parsed = createShareSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid share payload." }, { status: 400 });
+    return jsonError("Invalid share payload.", 400);
   }
 
   const { type, ciphertext, iv, ttl } = parsed.data;
-
-  const token = generateToken();
-  const record = JSON.stringify({ type, ciphertext, iv });
-  await getRedis().setex(redisKey(token), ttl, record);
-
-  return NextResponse.json({ token, expiresIn: ttl });
-}
-
-async function handleMultipartCreate(request: Request) {
-  const formData = await request.formData();
-  const type = String(formData.get("type") ?? "");
-  const ciphertext = String(formData.get("ciphertext") ?? "");
-  const iv = String(formData.get("iv") ?? "");
-  const fileIv = String(formData.get("fileIv") ?? "");
-  const ttl = Number(formData.get("ttl"));
-  const fileMetaRaw = String(formData.get("fileMeta") ?? "");
-  const encryptedBlob = formData.get("encryptedBlob");
-
-  if (type !== "note" || !(encryptedBlob instanceof Blob) || !fileIv) {
-    return NextResponse.json({ error: "Invalid file upload." }, { status: 400 });
-  }
-
-  let fileMeta;
-  try {
-    fileMeta = JSON.parse(fileMetaRaw);
-  } catch {
-    return NextResponse.json({ error: "Invalid file metadata." }, { status: 400 });
-  }
-
-  const parsed = createShareSchema.safeParse({
-    type,
-    ciphertext,
-    iv,
-    ttl,
-    fileMeta,
-    fileIv,
-  });
-
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid file share payload." }, { status: 400 });
-  }
-
-  if (encryptedBlob.size > MAX_FILE_SIZE_BYTES) {
-    return NextResponse.json(
-      { error: `File exceeds maximum size of ${MAX_FILE_SIZE_BYTES} bytes.` },
-      { status: 400 },
+  const files = parsed.data.files ?? [];
+  if (files.length > 0 && totalFileBytes(files) > MAX_TOTAL_SIZE_BYTES) {
+    return jsonError(
+      `Files exceed the ${formatBytesLabel(MAX_TOTAL_SIZE_BYTES)} total limit.`,
+      400,
     );
   }
 
   const token = generateToken();
-  const buffer = Buffer.from(await encryptedBlob.arrayBuffer());
-  await writeEncryptedFile(token, buffer);
+  const record = JSON.stringify(
+    files.length > 0
+      ? { type, ciphertext, iv, status: "uploading", files: files.map((file) => ({ size: file.size })) }
+      : { type, ciphertext, iv },
+  );
 
-  const record = JSON.stringify({
-    type: "note",
-    ciphertext,
-    iv,
-    fileMeta,
-    fileIv,
-    hasFile: true,
+  try {
+    await getRedis().setex(redisKey(token), ttl, record);
+    if (files.length > 0) {
+      await writeShareManifest(token, Date.now() + ttl * 1000);
+    }
+  } catch {
+    await getRedis().del(redisKey(token));
+    return jsonError("Failed to store share.", 500);
+  }
+
+  return jsonOk({
+    token,
+    expiresIn: ttl,
+    downloadWindow: files.length > 0 ? DOWNLOAD_WINDOW_LABEL : undefined,
   });
-  await getRedis().setex(redisKey(token), ttl, record);
-
-  return NextResponse.json({ token, expiresIn: ttl });
 }

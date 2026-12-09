@@ -25,7 +25,7 @@ function base64UrlToBuffer(value: string): ArrayBuffer {
   return bytes.buffer;
 }
 
-async function importKey(keyBase64Url: string): Promise<CryptoKey> {
+export async function importEncryptionKey(keyBase64Url: string): Promise<CryptoKey> {
   const rawKey = base64UrlToBuffer(keyBase64Url);
   return crypto.subtle.importKey("raw", rawKey, { name: "AES-GCM" }, false, [
     "encrypt",
@@ -51,7 +51,7 @@ export async function encryptWithKey(
   data: string | ArrayBuffer,
   keyBase64Url: string,
 ): Promise<EncryptedPayload> {
-  const cryptoKey = await importKey(keyBase64Url);
+  const cryptoKey = await importEncryptionKey(keyBase64Url);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const plaintext =
     typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data);
@@ -70,7 +70,7 @@ export async function decryptData(
   iv: string,
   key: string,
 ): Promise<ArrayBuffer> {
-  const cryptoKey = await importKey(key);
+  const cryptoKey = await importEncryptionKey(key);
   const decrypted = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: new Uint8Array(base64UrlToBuffer(iv)) },
     cryptoKey,

@@ -4,19 +4,19 @@ import { FieldLabel } from "@/components/ui/FieldLabel";
 
 type TextareaProps = TextareaHTMLAttributes<HTMLTextAreaElement> & {
   label: string;
+  hint?: string;
 };
 
-export function Textarea({ label, id, className = "", ...props }: TextareaProps) {
+const controlClass =
+  "w-full resize-y rounded-lg border border-edge bg-input px-3.5 py-3 text-sm leading-relaxed text-foreground transition placeholder:text-muted hover:border-edge-strong focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/15 disabled:cursor-not-allowed disabled:opacity-60";
+
+export function Textarea({ label, hint, id, className = "", ...props }: TextareaProps) {
   const textareaId = id ?? label.toLowerCase().replace(/\s+/g, "-");
 
   return (
     <label htmlFor={textareaId} className="block space-y-2">
-      <FieldLabel>{label}</FieldLabel>
-      <textarea
-        id={textareaId}
-        className={`w-full resize-y rounded-md border border-slate-200 bg-white px-3.5 py-3 text-sm leading-relaxed text-slate-900 shadow-xs transition placeholder:text-slate-400 hover:border-slate-300 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15 ${className}`}
-        {...props}
-      />
+      <FieldLabel hint={hint}>{label}</FieldLabel>
+      <textarea id={textareaId} className={`${controlClass} ${className}`} {...props} />
     </label>
   );
 }
