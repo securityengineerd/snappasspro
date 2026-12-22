@@ -40,11 +40,12 @@ The Docker stack remains in the tree for the previous Redis + local-disk layout.
 
 ## Security model
 
-1. Sender's browser generates a random AES-256-GCM key and encrypts the note.
-2. Each file is encrypted in 8 MB chunks (12-byte IV plus ciphertext). Only ciphertext is uploaded. File names stay inside the encrypted note; the server stores sizes so it can enforce the 10-file, 1 GB limit.
+1. Sender's browser generates a random AES-256-GCM key and encrypts the note with AAD `snappro|v2|note`.
+2. Each file is encrypted in 8 MB chunks (12-byte IV plus ciphertext) with AAD `snappro|v2|chunk|{fileIndex}|{chunkIndex}|{chunkCount}`. Only ciphertext is uploaded. File names stay inside the encrypted note; the server stores sizes so it can enforce the 10-file, 1 GB limit. File uploads also require the one-time `X-Upload-Secret` returned at creation.
 3. The share link is `{origin}/s/{token}#{key}` — the fragment is not sent to the server per RFC 3986.
-4. Recipient clicks reveal → the server returns the encrypted note once and deletes the share record. File ciphertext is streamed with a short-lived download ticket and removed after 6 hours.
-5. Recipient's browser decrypts locally using the key from the URL fragment.
+4. The recipient page checks that the fragment is a 32-byte key before calling reveal, so a truncated link does not burn the share.
+5. Recipient clicks reveal → the server returns the encrypted note once and deletes the share record. File ciphertext is streamed with a short-lived download ticket and removed after 6 hours.
+6. Recipient's browser decrypts locally using the key from the URL fragment, then clears the fragment from the address bar.
 
 Anonymous usage metrics are written on the server to Workers Analytics Engine. They never include share tokens, URL paths, keys, filenames, IPs, cookies, or secret content.
 

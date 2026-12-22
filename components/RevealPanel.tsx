@@ -1,18 +1,24 @@
 "use client";
 
 import { Copy, Check, Download, Lock, ShieldAlert } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import type { FileMetaPayload, NotePayload } from "@/lib/constants";
 import { DOWNLOAD_WINDOW_LABEL } from "@/lib/constants";
-import { decryptData, decryptToString, getKeyFromFragment } from "@/lib/crypto";
+import {
+  clearKeyFragment,
+  decryptData,
+  decryptToString,
+  getKeyFromFragment,
+  isValidEncryptionKey,
+} from "@/lib/crypto";
 import { formatBytes } from "@/lib/format-bytes";
 import { downloadDecryptedFile, saveBlob } from "@/lib/share-client";
 
-type RevealState = "confirm" | "loading" | "revealed" | "expired" | "invalid";
+type RevealState = "checking" | "confirm" | "loading" | "revealed" | "expired" | "invalid";
 
 type RevealedFile = {
   index: number;
@@ -34,6 +40,18 @@ type RevealedContent = {
 type RevealPanelProps = {
   token: string;
 };
+
+function subscribeToNothing() {
+  return () => {};
+}
+
+function getClientHydrated() {
+  return true;
+}
+
+function getServerHydrated() {
+  return false;
+}
 
 function CopyField({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
@@ -60,12 +78,19 @@ function CopyField({ label, value }: { label: string; value: string }) {
 }
 
 export function RevealPanel({ token }: RevealPanelProps) {
-  const [state, setState] = useState<RevealState>(() =>
-    getKeyFromFragment() ? "confirm" : "invalid",
-  );
+  const hydrated = useSyncExternalStore(subscribeToNothing, getClientHydrated, getServerHydrated);
+  const fragmentKey = hydrated ? getKeyFromFragment() : null;
+  const [state, setState] = useState<RevealState>("confirm");
   const [content, setContent] = useState<RevealedContent | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [savedKey, setSavedKey] = useState<string | null>(null);
   const inFlight = useRef(new Set<number>());
+  const activeKey = savedKey ?? (isValidEncryptionKey(fragmentKey) ? fragmentKey : null);
+  const viewState: RevealState = !hydrated
+    ? "checking"
+    : state === "confirm" && !isValidEncryptionKey(activeKey)
+      ? "invalid"
+      : state;
 
   function patchFile(index: number, patch: Partial<RevealedFile>) {
     setContent((current) => {
@@ -78,11 +103,12 @@ export function RevealPanel({ token }: RevealPanelProps) {
   }
 
   async function handleReveal() {
-    const key = getKeyFromFragment();
-    if (!key) {
+    const key = activeKey ?? getKeyFromFragment();
+    if (!isValidEncryptionKey(key)) {
       setState("invalid");
       return;
     }
+    setSavedKey(key);
 
     setState("loading");
     setError(null);
@@ -137,6 +163,7 @@ export function RevealPanel({ token }: RevealPanelProps) {
         files,
         downloadTicket: typeof data.downloadTicket === "string" ? data.downloadTicket : null,
       });
+      clearKeyFragment();
       setState("revealed");
     } catch (revealError) {
       setError(revealError instanceof Error ? revealError.message : "Decryption failed.");
@@ -154,9 +181,9 @@ export function RevealPanel({ token }: RevealPanelProps) {
 
   async function handleFileDownload(file: RevealedFile) {
     if (inFlight.current.has(file.index)) return;
-    const key = getKeyFromFragment();
+    const key = savedKey;
     const ticket = content?.downloadTicket;
-    if (!key || !ticket) {
+    if (!isValidEncryptionKey(key) || !ticket) {
       patchFile(file.index, {
         status: "error",
         error: "This link is missing its decryption key.",
@@ -188,7 +215,17 @@ export function RevealPanel({ token }: RevealPanelProps) {
     }
   }
 
-  if (state === "invalid") {
+  if (viewState === "checking") {
+    return (
+      <Card className="w-full max-w-xl text-center">
+        <Lock className="mx-auto h-10 w-10 text-foreground" />
+        <h1 className="mt-4 text-xl font-semibold text-foreground">Checking share link</h1>
+        <p className="mt-2 text-sm text-muted">Validating the decryption key in this browser.</p>
+      </Card>
+    );
+  }
+
+  if (viewState === "invalid") {
     return (
       <Card className="w-full max-w-xl text-center">
         <ShieldAlert className="mx-auto h-10 w-10 text-amber-500" />
@@ -201,7 +238,7 @@ export function RevealPanel({ token }: RevealPanelProps) {
     );
   }
 
-  if (state === "expired") {
+  if (viewState === "expired") {
     return (
       <Card className="w-full max-w-xl text-center">
         <ShieldAlert className="mx-auto h-10 w-10 text-muted" />
@@ -214,7 +251,7 @@ export function RevealPanel({ token }: RevealPanelProps) {
     );
   }
 
-  if (state === "revealed" && content) {
+  if (viewState === "revealed" && content) {
     const keepsFiles = content.files.length > 0;
     return (
       <Card className="w-full max-w-xl space-y-4">
@@ -304,8 +341,8 @@ export function RevealPanel({ token }: RevealPanelProps) {
         </div>
       ) : null}
 
-      <Button onClick={handleReveal} disabled={state === "loading"} className="mt-6 w-full">
-        {state === "loading" ? "Revealing..." : "Reveal secret"}
+      <Button onClick={handleReveal} disabled={viewState === "loading"} className="mt-6 w-full">
+        {viewState === "loading" ? "Revealing..." : "Reveal secret"}
       </Button>
     </Card>
   );

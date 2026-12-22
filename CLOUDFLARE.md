@@ -29,6 +29,8 @@ Confirm `wrangler.jsonc` still binds:
 
 - `SHARES_BUCKET` → `snappasspro-shares`
 - `SHARES` → `ShareDurableObject` (`new_sqlite_classes`, Workers Free plan compatible)
+- `CREATE_RATE_LIMITER` → 10 share creations / 60 seconds
+- `UPLOAD_RATE_LIMITER` → 300 chunk uploads / 60 seconds
 - `REVEAL_RATE_LIMITER` → 10 reveals / 60 seconds
 - `ANALYTICS` → dataset `snappro_events`
 - custom domains `snappro.app` and `www.snappro.app`
@@ -103,4 +105,6 @@ curl "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/analy
 
 ## Evaluation: vinext vs OpenNext
 
-This repository uses **vinext**. `npx vinext check` reported 100% compatibility for this App Router app (`next/font`, `next/script`, route handlers, Tailwind). The current `@opennextjs/cloudflare` peer range is `next@>=16.5.2` and does not include the pinned `next@16.5.0`. vinext also exposes Durable Object and R2 bindings through `cloudflare:workers` and keeps a Wrangler config (`wrangler.jsonc`) for SQLite Durable Object migrations.
+This repository uses **vinext**. `npx vinext check` reported 100% compatibility for this App Router app (`next/font`, `next/script`, route handlers, Tailwind). vinext exposes Durable Object and R2 bindings through `cloudflare:workers` and keeps a Wrangler config (`wrangler.jsonc`) for SQLite Durable Object migrations.
+
+Production CSP drops `'unsafe-eval'`. The theme bootstrap is served from `/theme.js`. `'unsafe-inline'` remains on `script-src` because vinext injects per-request inline bootstrap scripts whose contents are not stable enough to hash.

@@ -28,6 +28,20 @@ export const DOWNLOAD_WINDOW_LABEL = "6 hours";
 
 export const DOWNLOAD_TICKET_HEADER = "x-download-ticket";
 
+export const UPLOAD_SECRET_HEADER = "x-upload-secret";
+
+/** Abandoned file uploads expire quickly; `/complete` extends to the user TTL. */
+export const UPLOAD_TTL_SECONDS = 2 * 60 * 60;
+
+/** Maximum JSON body accepted by `POST /api/shares`. */
+export const MAX_CREATE_BODY_BYTES = 2_200_000;
+
+export const NOTE_AAD = "snappro|v2|note";
+
+export function chunkAad(fileIndex: number, chunkIndex: number, chunkCount: number): string {
+  return `snappro|v2|chunk|${fileIndex}|${chunkIndex}|${chunkCount}`;
+}
+
 export const TOKEN_PATTERN = /^[A-Za-z0-9_-]{21,24}$/;
 
 export type ShareType = "note";

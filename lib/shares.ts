@@ -18,8 +18,28 @@ export async function createShareRecord(
   token: string,
   record: StoredShareRecord,
   ttlSeconds: number,
+  uploadSecretHash: string | null,
+  requestedTtl: number,
 ): Promise<boolean> {
-  return shareStub(bindings, token).createShare(JSON.stringify(record), ttlSeconds);
+  return shareStub(bindings, token).createShare(
+    JSON.stringify(record),
+    ttlSeconds,
+    uploadSecretHash,
+    requestedTtl,
+  );
+}
+
+export async function readUploadSecretHash(bindings: AppEnv, token: string): Promise<string | null> {
+  return shareStub(bindings, token).readUploadSecretHash();
+}
+
+export async function completeUpload(
+  bindings: AppEnv,
+  token: string,
+  previousRaw: string,
+  next: StoredShareRecord,
+): Promise<number | null> {
+  return shareStub(bindings, token).completeUpload(previousRaw, JSON.stringify(next));
 }
 
 export async function readShareRaw(bindings: AppEnv, token: string): Promise<string | null> {

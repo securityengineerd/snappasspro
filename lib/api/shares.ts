@@ -1,18 +1,22 @@
 import { trackEvent } from "@/lib/analytics";
-import { getEnv, getRequestCountry, type AppEnv } from "@/lib/cf";
+import { getClientIp, getEnv, getRequestCountry, type AppEnv } from "@/lib/cf";
 import {
   DOWNLOAD_TICKET_HEADER,
   DOWNLOAD_WINDOW_LABEL,
   DOWNLOAD_WINDOW_SECONDS,
+  MAX_CREATE_BODY_BYTES,
   MAX_FILE_COUNT,
   MAX_TOTAL_SIZE_BYTES,
+  UPLOAD_SECRET_HEADER,
+  UPLOAD_TTL_SECONDS,
 } from "@/lib/constants";
 import { chunkCountFor, encryptedFileBytes, expectedChunkRecordBytes } from "@/lib/file-chunks";
 import { formatBytesLabel } from "@/lib/format-bytes";
 import { jsonError, jsonOk } from "@/lib/http";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkRateLimit, type RateLimitKind } from "@/lib/rate-limit";
 import { parseShareRecord } from "@/lib/share-record";
 import {
+  completeUpload,
   consumeShare,
   createShareRecord,
   deleteUploadingShare,
@@ -20,10 +24,11 @@ import {
   purgeShare,
   readDownloadSession,
   readShareRaw,
-  replaceShareRecord,
+  readUploadSecretHash,
   restoreShare,
   writeDownloadSession,
 } from "@/lib/shares";
+import { sha256Hex, uploadSecretMatches } from "@/lib/secrets";
 import {
   ChunkSizeError,
   chunkExistsWithSize,
@@ -33,7 +38,7 @@ import {
   writeExactChunk,
 } from "@/lib/storage";
 import { ticketsMatch } from "@/lib/tickets";
-import { generateToken, isValidToken } from "@/lib/tokens";
+import { generateToken, generateUploadSecret, isValidToken } from "@/lib/tokens";
 import { createShareSchema, totalFileBytes } from "@/lib/validation";
 
 function bindingsOrEnv(bindings?: AppEnv): AppEnv {
@@ -47,18 +52,68 @@ function parseSlot(value: string, maxExclusive: number): number | null {
   return parsed;
 }
 
+async function enforceRateLimit(
+  request: Request,
+  env: AppEnv,
+  kind: RateLimitKind,
+): Promise<Response | null> {
+  const rateLimit = await checkRateLimit(env, kind, getClientIp(request));
+  if (rateLimit.allowed) return null;
+  return Response.json(
+    { error: "Too many requests. Please try again later." },
+    {
+      status: 429,
+      headers: {
+        "Retry-After": String(rateLimit.retryAfter ?? 60),
+        "Cache-Control": "no-store",
+        "CDN-Cache-Control": "no-store",
+      },
+    },
+  );
+}
+
+async function readCreateBody(request: Request): Promise<unknown | Response> {
+  const declared = Number(request.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > MAX_CREATE_BODY_BYTES) {
+    return jsonError("Request body is too large.", 413);
+  }
+
+  const buffer = await request.arrayBuffer();
+  if (buffer.byteLength > MAX_CREATE_BODY_BYTES) {
+    return jsonError("Request body is too large.", 413);
+  }
+
+  try {
+    return JSON.parse(new TextDecoder().decode(buffer)) as unknown;
+  } catch {
+    return jsonError("Invalid request.", 400);
+  }
+}
+
+async function requireUploadSecret(
+  request: Request,
+  env: AppEnv,
+  token: string,
+): Promise<Response | null> {
+  const provided = request.headers.get(UPLOAD_SECRET_HEADER) ?? "";
+  const expectedHash = await readUploadSecretHash(env, token);
+  if (!expectedHash || !(await uploadSecretMatches(provided, expectedHash))) {
+    return jsonError("Upload secret is missing or invalid.", 401);
+  }
+  return null;
+}
+
 export async function handleCreateShare(request: Request, bindings?: AppEnv): Promise<Response> {
   const env = bindingsOrEnv(bindings);
+  const limited = await enforceRateLimit(request, env, "create");
+  if (limited) return limited;
+
   if (!(await pingShares(env))) {
     return jsonError("Storage service unavailable.", 503);
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonError("Invalid request.", 400);
-  }
+  const body = await readCreateBody(request);
+  if (body instanceof Response) return body;
 
   const declaredFiles =
     body && typeof body === "object" && "files" in body
@@ -101,19 +156,30 @@ export async function handleCreateShare(request: Request, bindings?: AppEnv): Pr
   }
 
   const token = generateToken();
-  const record =
-    files.length > 0
-      ? {
-          type,
-          ciphertext,
-          iv,
-          status: "uploading" as const,
-          files: files.map((file) => ({ size: file.size })),
-        }
-      : { type, ciphertext, iv };
+  const uploading = files.length > 0;
+  const record = uploading
+    ? {
+        type,
+        ciphertext,
+        iv,
+        status: "uploading" as const,
+        files: files.map((file) => ({ size: file.size })),
+      }
+    : { type, ciphertext, iv };
+
+  const uploadSecret = uploading ? generateUploadSecret() : null;
+  const uploadSecretHash = uploadSecret ? await sha256Hex(uploadSecret) : null;
+  const storageTtl = uploading ? UPLOAD_TTL_SECONDS : ttl;
 
   try {
-    const created = await createShareRecord(env, token, record, ttl);
+    const created = await createShareRecord(
+      env,
+      token,
+      record,
+      storageTtl,
+      uploadSecretHash,
+      ttl,
+    );
     if (!created) {
       return jsonError("Failed to store share.", 500);
     }
@@ -123,21 +189,27 @@ export async function handleCreateShare(request: Request, bindings?: AppEnv): Pr
 
   trackEvent(env, {
     event: "share_created",
-    shareType: files.length > 0 ? "file" : "text",
+    shareType: uploading ? "file" : "text",
     ttlSeconds: ttl,
     fileCount: files.length,
-    totalBytes: files.length > 0 ? totalFileBytes(files) : 0,
+    totalBytes: uploading ? totalFileBytes(files) : 0,
     country: getRequestCountry(request),
   });
 
   return jsonOk({
     token,
     expiresIn: ttl,
-    downloadWindow: files.length > 0 ? DOWNLOAD_WINDOW_LABEL : undefined,
+    uploadExpiresIn: uploading ? UPLOAD_TTL_SECONDS : undefined,
+    uploadSecret: uploadSecret ?? undefined,
+    downloadWindow: uploading ? DOWNLOAD_WINDOW_LABEL : undefined,
   });
 }
 
-export async function handleDiscardShare(token: string, bindings?: AppEnv): Promise<Response> {
+export async function handleDiscardShare(
+  request: Request,
+  token: string,
+  bindings?: AppEnv,
+): Promise<Response> {
   const env = bindingsOrEnv(bindings);
   if (!isValidToken(token)) {
     return jsonError("Invalid token.", 400);
@@ -145,6 +217,9 @@ export async function handleDiscardShare(token: string, bindings?: AppEnv): Prom
   if (!(await pingShares(env))) {
     return jsonError("Storage service unavailable.", 503);
   }
+
+  const unauthorized = await requireUploadSecret(request, env, token);
+  if (unauthorized) return unauthorized;
 
   const deleted = await deleteUploadingShare(env, token);
   if (!deleted) {
@@ -168,6 +243,9 @@ export async function handleCompleteShare(
   if (!(await pingShares(env))) {
     return jsonError("Storage service unavailable.", 503);
   }
+
+  const unauthorized = await requireUploadSecret(request, env, token);
+  if (unauthorized) return unauthorized;
 
   const raw = await readShareRaw(env, token);
   if (!raw) return jsonError("Share not found or expired.", 404);
@@ -193,7 +271,7 @@ export async function handleCompleteShare(
     }
   }
 
-  const ttlMs = await replaceShareRecord(env, token, raw, { ...record, status: "ready" });
+  const ttlMs = await completeUpload(env, token, raw, { ...record, status: "ready" });
   if (ttlMs === null) {
     return jsonError("Share not found or expired.", 404);
   }
@@ -220,19 +298,8 @@ export async function handleRevealShare(
     return jsonError("Invalid token.", 400);
   }
 
-  const rateLimit = await checkRateLimit(env, getClientKey(request));
-  if (!rateLimit.allowed) {
-    return Response.json(
-      { error: "Too many requests. Please try again later." },
-      {
-        status: 429,
-        headers: {
-          "Retry-After": String(rateLimit.retryAfter ?? 60),
-          "Cache-Control": "no-store",
-        },
-      },
-    );
-  }
+  const limited = await enforceRateLimit(request, env, "reveal");
+  if (limited) return limited;
 
   if (!(await pingShares(env))) {
     return jsonError("Storage service unavailable.", 503);
@@ -308,6 +375,9 @@ export async function handleUploadChunk(
   bindings?: AppEnv,
 ): Promise<Response> {
   const env = bindingsOrEnv(bindings);
+  const limited = await enforceRateLimit(request, env, "upload");
+  if (limited) return limited;
+
   if (!isValidToken(token)) return jsonError("Invalid token.", 400);
 
   const fileIndex = parseSlot(index, 10);
@@ -318,6 +388,9 @@ export async function handleUploadChunk(
   if (!request.body) return jsonError("Invalid chunk upload.", 400);
 
   if (!(await pingShares(env))) return jsonError("Storage service unavailable.", 503);
+
+  const unauthorized = await requireUploadSecret(request, env, token);
+  if (unauthorized) return unauthorized;
 
   const raw = await readShareRaw(env, token);
   if (!raw) return jsonError("Share not found or expired.", 404);
@@ -333,14 +406,14 @@ export async function handleUploadChunk(
   const expectedChunks = chunkCountFor(file.size);
   if (chunkIndex >= expectedChunks) return jsonError("Invalid chunk upload.", 400);
 
+  const key = chunkObjectKey(token, fileIndex, chunkIndex);
+  if (await env.SHARES_BUCKET.head(key)) {
+    return jsonError("This chunk has already been uploaded.", 409);
+  }
+
   const expectedBytes = expectedChunkRecordBytes(file.size, chunkIndex);
   try {
-    await writeExactChunk(
-      env.SHARES_BUCKET,
-      chunkObjectKey(token, fileIndex, chunkIndex),
-      request.body,
-      expectedBytes,
-    );
+    await writeExactChunk(env.SHARES_BUCKET, key, request.body, expectedBytes);
   } catch (error) {
     if (error instanceof ChunkSizeError) {
       return jsonError("Chunk size does not match the declared file.", 400);
@@ -393,15 +466,9 @@ export async function handleDownloadFile(
       "Content-Type": "application/octet-stream",
       "Content-Length": String(encryptedFileBytes(file.size)),
       "Cache-Control": "no-store",
+      "CDN-Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff",
     },
   });
-}
-
-function getClientKey(request: Request): string {
-  const connecting = request.headers.get("cf-connecting-ip")?.trim();
-  if (connecting) return connecting;
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0]?.trim() || "unknown";
-  return "unknown";
 }

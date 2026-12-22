@@ -6,7 +6,7 @@ type RouteContext = {
   params: Promise<{ token: string }>;
 };
 
-export async function DELETE(_request: Request, context: RouteContext) {
+export async function DELETE(request: Request, context: RouteContext) {
   const { token } = await context.params;
-  return handleDiscardShare(token);
+  return handleDiscardShare(request, token);
 }

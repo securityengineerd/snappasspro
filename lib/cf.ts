@@ -5,6 +5,8 @@ import type { ShareDurableObject } from "@/durable-objects/share";
 export type AppEnv = {
   SHARES: DurableObjectNamespace<ShareDurableObject>;
   SHARES_BUCKET: R2Bucket;
+  CREATE_RATE_LIMITER?: RateLimit;
+  UPLOAD_RATE_LIMITER?: RateLimit;
   REVEAL_RATE_LIMITER?: RateLimit;
   ANALYTICS?: AnalyticsEngineDataset;
   ASSETS?: Fetcher;
@@ -28,10 +30,9 @@ export function getRequestCountry(request: Request): string | undefined {
   return undefined;
 }
 
+/** Use Cloudflare's connecting IP only. Do not trust client-supplied X-Forwarded-For. */
 export function getClientIp(request: Request): string {
   const connecting = request.headers.get("cf-connecting-ip")?.trim();
   if (connecting) return connecting;
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0]?.trim() || "unknown";
   return "unknown";
 }

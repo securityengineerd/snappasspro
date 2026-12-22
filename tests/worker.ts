@@ -25,7 +25,7 @@ const worker = {
 
     const discard = match(pathname, /^\/api\/shares\/([^/]+)$/);
     if (request.method === "DELETE" && discard?.[1]) {
-      return handleDiscardShare(discard[1], env);
+      return handleDiscardShare(request, discard[1], env);
     }
 
     const complete = match(pathname, /^\/api\/shares\/([^/]+)\/complete$/);

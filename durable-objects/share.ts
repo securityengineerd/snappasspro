@@ -39,7 +39,9 @@ export class ShareDurableObject extends DurableObject<ShareEnv> {
       CREATE TABLE IF NOT EXISTS share (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         record TEXT NOT NULL,
-        expires_at INTEGER NOT NULL
+        expires_at INTEGER NOT NULL,
+        upload_secret_hash TEXT,
+        requested_ttl INTEGER NOT NULL DEFAULT 3600
       )
     `);
     this.ctx.storage.sql.exec(`
@@ -49,6 +51,20 @@ export class ShareDurableObject extends DurableObject<ShareEnv> {
         expires_at INTEGER NOT NULL
       )
     `);
+    this.ensureShareColumns();
+  }
+
+  private ensureShareColumns(): void {
+    const columns = this.ctx.storage.sql
+      .exec<{ name: string }>("PRAGMA table_info(share)")
+      .toArray()
+      .map((column) => column.name);
+    if (!columns.includes("upload_secret_hash")) {
+      this.ctx.storage.sql.exec("ALTER TABLE share ADD COLUMN upload_secret_hash TEXT");
+    }
+    if (!columns.includes("requested_ttl")) {
+      this.ctx.storage.sql.exec("ALTER TABLE share ADD COLUMN requested_ttl INTEGER NOT NULL DEFAULT 3600");
+    }
   }
 
   async ping(): Promise<boolean> {
@@ -56,7 +72,12 @@ export class ShareDurableObject extends DurableObject<ShareEnv> {
     return true;
   }
 
-  async createShare(recordJson: string, ttlSeconds: number): Promise<boolean> {
+  async createShare(
+    recordJson: string,
+    ttlSeconds: number,
+    uploadSecretHash: string | null,
+    requestedTtl: number,
+  ): Promise<boolean> {
     this.ensureSchema();
     if (this.liveShareRow() || this.liveDownloadRow()) return false;
     if (this.readShareRow() || this.readDownloadRow()) {
@@ -66,12 +87,43 @@ export class ShareDurableObject extends DurableObject<ShareEnv> {
 
     const expiresAt = Date.now() + ttlSeconds * 1000;
     this.ctx.storage.sql.exec(
-      "INSERT INTO share (id, record, expires_at) VALUES (1, ?, ?)",
+      "INSERT INTO share (id, record, expires_at, upload_secret_hash, requested_ttl) VALUES (1, ?, ?, ?, ?)",
       recordJson,
       expiresAt,
+      uploadSecretHash,
+      requestedTtl,
     );
     await this.ctx.storage.setAlarm(expiresAt);
     return true;
+  }
+
+  async readUploadSecretHash(): Promise<string | null> {
+    this.ensureSchema();
+    if (!this.liveShareRow()) return null;
+    const rows = this.ctx.storage.sql
+      .exec<{ upload_secret_hash: string | null }>(
+        "SELECT upload_secret_hash FROM share WHERE id = 1",
+      )
+      .toArray();
+    return rows[0]?.upload_secret_hash ?? null;
+  }
+
+  async completeUpload(previousRaw: string, nextJson: string): Promise<number | null> {
+    this.ensureSchema();
+    const current = this.liveShareRow();
+    if (!current || current.record !== previousRaw) return null;
+    const requested = this.ctx.storage.sql
+      .exec<{ requested_ttl: number }>("SELECT requested_ttl FROM share WHERE id = 1")
+      .toArray()[0]?.requested_ttl;
+    const ttlSeconds = typeof requested === "number" && requested > 0 ? requested : 3600;
+    const expiresAt = Date.now() + ttlSeconds * 1000;
+    this.ctx.storage.sql.exec(
+      "UPDATE share SET record = ?, expires_at = ?, upload_secret_hash = NULL WHERE id = 1",
+      nextJson,
+      expiresAt,
+    );
+    await this.ctx.storage.setAlarm(expiresAt);
+    return ttlSeconds * 1000;
   }
 
   async readShareRaw(): Promise<string | null> {

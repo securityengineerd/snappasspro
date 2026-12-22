@@ -44,12 +44,14 @@ async function errorMessage(response: Response, fallback: string): Promise<strin
 function putChunk(
   url: string,
   body: Blob,
+  uploadSecret: string,
   onProgress: (loaded: number, total: number) => void,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", url);
     xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.setRequestHeader("X-Upload-Secret", uploadSecret);
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable) onProgress(event.loaded, event.total);
     };
@@ -96,6 +98,7 @@ async function uploadFile(
   fileIndex: number,
   file: File,
   key: CryptoKey,
+  uploadSecret: string,
   onProgress: (ratio: number, status: UploadProgressStatus) => void,
 ): Promise<void> {
   const chunkCount = chunkCountFor(file.size);
@@ -107,7 +110,7 @@ async function uploadFile(
 
     onProgress(chunkStart, "encrypting");
     const plain = new Uint8Array(await file.slice(start, end).arrayBuffer());
-    const record = await encryptPlainChunk(plain, key);
+    const record = await encryptPlainChunk(plain, key, fileIndex, chunkIndex, chunkCount);
     if (record.byteLength !== expectedChunkRecordBytes(file.size, chunkIndex)) {
       throw new Error("Encryption produced an unexpected chunk size.");
     }
@@ -115,7 +118,7 @@ async function uploadFile(
     const url = `/api/shares/${token}/files/${fileIndex}/chunks/${chunkIndex}`;
     const blob = new Blob([record as BlobPart]);
     await withRetry(() =>
-      putChunk(url, blob, (loaded, total) => {
+      putChunk(url, blob, uploadSecret, (loaded, total) => {
         const fraction = total > 0 ? loaded / total : 1;
         onProgress(chunkStart + span * fraction, "uploading");
       }),
@@ -159,30 +162,46 @@ export async function createNoteShare(input: CreateNoteShareInput): Promise<stri
     throw new Error(await errorMessage(response, "Failed to create share."));
   }
 
-  const created = (await response.json()) as { token?: string };
+  const created = (await response.json()) as { token?: string; uploadSecret?: string };
   if (!created.token) throw new Error("Failed to create share.");
 
   if (input.files.length === 0) {
     return buildShareLink(created.token, keyBase64Url);
   }
+  if (!created.uploadSecret) throw new Error("Failed to create share.");
+
+  const uploadHeaders = { "X-Upload-Secret": created.uploadSecret };
 
   try {
     input.onPhase("uploading");
     for (let index = 0; index < input.files.length; index += 1) {
       const item = input.files[index];
       if (!item) continue;
-      await uploadFile(created.token, index, item.file, cryptoKey, (ratio, status) => {
-        input.onFileProgress(item.id, ratio, status);
-      });
+      await uploadFile(
+        created.token,
+        index,
+        item.file,
+        cryptoKey,
+        created.uploadSecret,
+        (ratio, status) => {
+          input.onFileProgress(item.id, ratio, status);
+        },
+      );
     }
 
     input.onPhase("finishing");
-    const complete = await fetch(`/api/shares/${created.token}/complete`, { method: "POST" });
+    const complete = await fetch(`/api/shares/${created.token}/complete`, {
+      method: "POST",
+      headers: uploadHeaders,
+    });
     if (!complete.ok) {
       throw new Error(await errorMessage(complete, "Failed to finish the upload."));
     }
   } catch (error) {
-    await fetch(`/api/shares/${created.token}`, { method: "DELETE" }).catch(() => undefined);
+    await fetch(`/api/shares/${created.token}`, {
+      method: "DELETE",
+      headers: uploadHeaders,
+    }).catch(() => undefined);
     throw error;
   }
 
@@ -203,7 +222,13 @@ export async function downloadDecryptedFile(options: {
   if (!response.ok || !response.body) {
     throw new Error(await errorMessage(response, "Couldn't download the file."));
   }
-  return decryptFileStream(response.body, options.size, options.key, options.onProgress);
+  return decryptFileStream(
+    response.body,
+    options.size,
+    options.key,
+    options.index,
+    options.onProgress,
+  );
 }
 
 export function saveBlob(blob: Blob, fileName: string): void {
@@ -217,5 +242,5 @@ export function saveBlob(blob: Blob, fileName: string): void {
   anchor.click();
   anchor.remove();
   // Keep the blob URL alive long enough for a large browser download to start.
-  setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 45_000);
 }

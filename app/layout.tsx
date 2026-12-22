@@ -37,9 +37,7 @@ export default function RootLayout({
       className={`${titilliumWeb.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
-        <Script id="snappass-theme" strategy="beforeInteractive">
-          {`(function(){try{var s=localStorage.getItem("snappass-theme");var t=s==="light"||s==="dark"?s:(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(e){}})();`}
-        </Script>
+        <Script id="snappass-theme" src="/theme.js" strategy="beforeInteractive" />
         <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-4 pb-12">
           <header className="flex justify-end pt-4">
             <ThemeToggle />
