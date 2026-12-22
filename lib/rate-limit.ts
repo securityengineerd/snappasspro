@@ -1,26 +1,29 @@
-type RateLimitEntry = {
-  count: number;
-  resetAt: number;
-};
-
-const buckets = new Map<string, RateLimitEntry>();
-
-const WINDOW_MS = 60_000;
+const WINDOW_SECONDS = 60;
 const MAX_REQUESTS = 10;
 
-export function checkRateLimit(key: string): { allowed: boolean; retryAfter?: number } {
-  const now = Date.now();
-  const entry = buckets.get(key);
+type RateLimitEnv = {
+  REVEAL_RATE_LIMITER?: RateLimit;
+};
 
-  if (!entry || now >= entry.resetAt) {
-    buckets.set(key, { count: 1, resetAt: now + WINDOW_MS });
+export async function checkRateLimit(
+  bindings: RateLimitEnv | undefined,
+  key: string,
+): Promise<{ allowed: boolean; retryAfter?: number }> {
+  const limiter = bindings?.REVEAL_RATE_LIMITER;
+  if (!limiter || typeof limiter.limit !== "function") {
     return { allowed: true };
   }
 
-  if (entry.count >= MAX_REQUESTS) {
-    return { allowed: false, retryAfter: Math.ceil((entry.resetAt - now) / 1000) };
+  try {
+    const { success } = await limiter.limit({ key });
+    if (success) return { allowed: true };
+    return { allowed: false, retryAfter: WINDOW_SECONDS };
+  } catch {
+    return { allowed: true };
   }
-
-  entry.count += 1;
-  return { allowed: true };
 }
+
+export const REVEAL_RATE_LIMIT = {
+  windowSeconds: WINDOW_SECONDS,
+  maxRequests: MAX_REQUESTS,
+};

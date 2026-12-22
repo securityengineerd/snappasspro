@@ -94,11 +94,19 @@ export function RevealPanel({ token }: RevealPanelProps) {
         return;
       }
       if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
         throw new Error(data.error ?? "Failed to reveal share.");
       }
 
-      const data = await response.json();
+      const data = (await response.json()) as {
+        ciphertext: string;
+        iv: string;
+        fileCiphertext?: string;
+        fileIv?: string;
+        fileMeta?: FileMetaPayload;
+        files?: { index: number; size: number }[];
+        downloadTicket?: string;
+      };
       const decrypted = await decryptToString(data.ciphertext, data.iv, key);
       const envelope = JSON.parse(decrypted) as { payload: NotePayload };
 
@@ -109,9 +117,7 @@ export function RevealPanel({ token }: RevealPanelProps) {
       }
 
       const envelopeFiles = envelope.payload.files ?? [];
-      const streamed = Array.isArray(data.files)
-        ? (data.files as { index: number; size: number }[])
-        : [];
+      const streamed = Array.isArray(data.files) ? data.files : [];
       const files: RevealedFile[] = streamed.map((file) => {
         const meta = envelopeFiles[file.index];
         return {
