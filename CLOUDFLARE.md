@@ -5,30 +5,38 @@ This app runs on Cloudflare Workers with:
 - **vinext** for the Next.js 16 App Router UI and route handlers
 - **SQLite-backed Durable Objects** (`ShareDurableObject`, one object per share token)
 - **R2** for encrypted 8 MB file chunks
-- **Workers Rate Limiting** for reveal requests
+- **Workers Rate Limiting** for create, upload, and reveal requests
 - **Workers Analytics Engine** for anonymous server-side usage metrics
 
 Do not put share tokens, URL paths, decryption keys, filenames, IP addresses, or secret content in analytics.
+
+Project configuration lives in `cloudflare.config.ts` and is deployed with the Cloudflare CLI (`cf`). Commands below were checked against `cf` 1.3.0 `--help` output.
 
 ## Prerequisites
 
 1. A Cloudflare account.
 2. The `snappro.app` zone added to Cloudflare DNS (the zone must be active on the account that will own the Worker).
 3. Node.js 20+ and npm.
-4. Wrangler authenticated locally (`npx wrangler login`) when you are ready to create resources. This repository change does **not** create buckets or deploy.
+4. `cf` authenticated locally when you are ready to create resources. This repository change does **not** create buckets or deploy.
+
+```bash
+npm install
+npx cf auth login
+npx cf auth whoami
+```
 
 ## One-time resource setup
 
 Create the R2 bucket that stores encrypted chunks:
 
 ```bash
-npx wrangler r2 bucket create snappasspro-shares
+npx cf r2 buckets create --name snappasspro-shares
 ```
 
-Confirm `wrangler.jsonc` still binds:
+Confirm `cloudflare.config.ts` still binds:
 
 - `SHARES_BUCKET` → `snappasspro-shares`
-- `SHARES` → `ShareDurableObject` (`new_sqlite_classes`, Workers Free plan compatible)
+- `SHARES` → `ShareDurableObject` (`exports.durableObject({ storage: "sqlite" })`, Workers Free plan compatible)
 - `CREATE_RATE_LIMITER` → 10 share creations / 60 seconds
 - `UPLOAD_RATE_LIMITER` → 300 chunk uploads / 60 seconds
 - `REVEAL_RATE_LIMITER` → 10 reveals / 60 seconds
@@ -37,15 +45,22 @@ Confirm `wrangler.jsonc` still binds:
 
 Analytics Engine datasets are created automatically the first time the Worker writes a data point. No separate create command is required.
 
+This Worker currently declares no secrets. If a secret is added later, set it with:
+
+```bash
+npx cf workers secrets update SECRET_NAME --worker snappasspro --type secret_text
+```
+
 ## Build and deploy
 
 ```bash
 npm install
 npm run build:vinext
-npx wrangler deploy --config dist/server/wrangler.json
+npx cf deploy --dry-run
+npx cf deploy
 ```
 
-`npm run deploy:vinext` is equivalent after a successful vinext Cloudflare build. Deploy only after `snappro.app` is on Cloudflare DNS. Wrangler will attach the custom domains declared in `wrangler.jsonc`.
+`npm run deploy:vinext` runs `cf deploy`. Deploy only after `snappro.app` is on Cloudflare DNS. `cf deploy` attaches the custom domains declared in `cloudflare.config.ts`.
 
 Local production-like preview (does not deploy):
 
@@ -59,6 +74,18 @@ Local vinext development:
 ```bash
 npm run dev:vinext
 ```
+
+Generate Worker types after binding changes:
+
+```bash
+npm run cf-typegen
+```
+
+`npm run cf-typegen` writes `worker-configuration.d.ts` from `cloudflare.config.ts`.
+
+## Tests
+
+`@cloudflare/vitest-plugin` loads `cloudflare.config.ts` through its `config` option, so tests do not need Wrangler or a `wrangler.jsonc` file. The suite uses `cloudflare.test.config.ts` so the test Worker entry stays `tests/worker.ts` instead of the vinext UI handler.
 
 ## Architecture notes
 
@@ -105,6 +132,6 @@ curl "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/analy
 
 ## Evaluation: vinext vs OpenNext
 
-This repository uses **vinext**. `npx vinext check` reported 100% compatibility for this App Router app (`next/font`, `next/script`, route handlers, Tailwind). vinext exposes Durable Object and R2 bindings through `cloudflare:workers` and keeps a Wrangler config (`wrangler.jsonc`) for SQLite Durable Object migrations.
+This repository uses **vinext**. `npx vinext check` reported 100% compatibility for this App Router app (`next/font`, `next/script`, route handlers, Tailwind). vinext exposes Durable Object and R2 bindings through `cloudflare:workers`. SQLite Durable Object storage is declared in `cloudflare.config.ts` with `exports.durableObject({ storage: "sqlite" })`.
 
 Production CSP drops `'unsafe-eval'`. The theme bootstrap is served from `/theme.js`. `'unsafe-inline'` remains on `script-src` because vinext injects per-request inline bootstrap scripts whose contents are not stable enough to hash.

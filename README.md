@@ -11,7 +11,7 @@ A Snappass-inspired web application for one-time, zero-knowledge sharing of cred
 
 ## Cloudflare Workers (`snappro.app`)
 
-Production is designed to run on Cloudflare Workers with SQLite Durable Objects and R2. See [CLOUDFLARE.md](./CLOUDFLARE.md) for bucket creation, deploy commands, and Analytics Engine queries.
+Production is designed to run on Cloudflare Workers with SQLite Durable Objects and R2. See [CLOUDFLARE.md](./CLOUDFLARE.md) for `cf` CLI bucket creation, deploy commands, and Analytics Engine queries.
 
 ```bash
 npm install
@@ -29,9 +29,11 @@ npm run build:vinext
 Create the R2 bucket and deploy only after `snappro.app` is on Cloudflare DNS:
 
 ```bash
-npx wrangler r2 bucket create snappasspro-shares
+npx cf auth login
+npx cf r2 buckets create --name snappasspro-shares
 npm run build:vinext
-npx wrangler deploy --config dist/server/wrangler.json
+npx cf deploy --dry-run
+npx cf deploy
 ```
 
 ## Legacy Docker

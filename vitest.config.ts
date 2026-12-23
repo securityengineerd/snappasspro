@@ -9,7 +9,9 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   plugins: [
     cloudflareTest({
-      wrangler: { configPath: "./wrangler.test.jsonc" },
+      // @cloudflare/vitest-plugin loads cloudflare.config.ts through `config`.
+      // Tests use a dedicated Worker entry so they do not boot the vinext UI handler.
+      config: "./cloudflare.test.config.ts",
     }),
   ],
   resolve: {

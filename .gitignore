@@ -47,5 +47,6 @@ next-env.d.ts
 /dist/
 .vinext/
 .wrangler/
+.cloudflare/
 .agents/
 skills-lock.json

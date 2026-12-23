@@ -14,6 +14,7 @@ const eslintConfig = defineConfig([
     "dist/**",
     ".vinext/**",
     ".wrangler/**",
+    ".cloudflare/**",
     "next-env.d.ts",
     "worker-configuration.d.ts",
   ]),

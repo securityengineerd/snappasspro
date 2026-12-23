@@ -5,7 +5,7 @@ import { withNoStore } from "../lib/http";
 export { ShareDurableObject } from "../durable-objects/share";
 
 const worker = {
-  async fetch(request: Request, env: CloudflareEnv, ctx: ExecutionContext) {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const response = await handler.fetch(request, env, ctx);
     const { pathname } = new URL(request.url);
     if (pathname.startsWith("/api/") || pathname.startsWith("/s/")) {
