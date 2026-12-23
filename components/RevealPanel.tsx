@@ -219,7 +219,7 @@ export function RevealPanel({ token }: RevealPanelProps) {
     return (
       <Card className="w-full max-w-xl text-center">
         <Lock className="mx-auto h-10 w-10 text-foreground" />
-        <h1 className="mt-4 text-xl font-semibold text-foreground">Checking share link</h1>
+        <h2 className="mt-4 text-xl font-semibold text-foreground">Checking share link</h2>
         <p className="mt-2 text-sm text-muted">Validating the decryption key in this browser.</p>
       </Card>
     );
@@ -229,7 +229,7 @@ export function RevealPanel({ token }: RevealPanelProps) {
     return (
       <Card className="w-full max-w-xl text-center">
         <ShieldAlert className="mx-auto h-10 w-10 text-amber-500" />
-        <h1 className="mt-4 text-xl font-semibold text-foreground">Invalid or incomplete link</h1>
+        <h2 className="mt-4 text-xl font-semibold text-foreground">Invalid or incomplete link</h2>
         <p className="mt-2 text-sm text-muted">
           This link is missing its decryption key. Ask the sender for the full URL including the
           part after <code className="font-mono">#</code>.
@@ -242,7 +242,7 @@ export function RevealPanel({ token }: RevealPanelProps) {
     return (
       <Card className="w-full max-w-xl text-center">
         <ShieldAlert className="mx-auto h-10 w-10 text-muted" />
-        <h1 className="mt-4 text-xl font-semibold text-foreground">Share unavailable</h1>
+        <h2 className="mt-4 text-xl font-semibold text-foreground">Share unavailable</h2>
         <p className="mt-2 text-sm text-muted">
           This link has expired or has already been viewed. One-time shares cannot be retrieved
           again.
@@ -329,7 +329,7 @@ export function RevealPanel({ token }: RevealPanelProps) {
   return (
     <Card className="w-full max-w-xl text-center">
       <Lock className="mx-auto h-10 w-10 text-foreground" />
-      <h1 className="mt-4 text-xl font-semibold text-foreground">Secure share ready</h1>
+      <h2 className="mt-4 text-xl font-semibold text-foreground">Secure share ready</h2>
       <p className="mt-2 text-sm text-muted">
         Someone shared sensitive information with you. Reveal it once. The link will not open
         again. Any files can be downloaded for {DOWNLOAD_WINDOW_LABEL} after that.

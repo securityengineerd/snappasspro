@@ -1,3 +1,4 @@
+import { SnapProLogo } from "@/components/SnapProLogo";
 import { ShareForm } from "@/components/ShareForm";
 
 const STEPS = [
@@ -9,6 +10,8 @@ const STEPS = [
 export default function HomePage() {
   return (
     <main className="flex flex-1 flex-col pt-2">
+      {/* Brand logo sits above the content container (moved out of the form card). */}
+      <SnapProLogo className="pb-6 pt-2 motion-safe:animate-fade-up sm:pb-7" />
       <div className="w-full space-y-4">
         <div className="motion-safe:animate-fade-up">
           <ShareForm />

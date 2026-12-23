@@ -20,7 +20,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Secure Share — One-time encrypted sharing",
+  title: "SnapPro.app — One-time encrypted sharing",
   description:
     "Securely share notes and files (up to 10 files, 1 GB total) with one-time encrypted links.",
 };

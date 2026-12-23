@@ -171,9 +171,8 @@ export function ShareForm() {
   return (
     <Card className="w-full">
       <div className="mb-5">
-        <h1 className="text-lg font-semibold tracking-tight text-foreground">SnapPass Pro</h1>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
-          SnapPass Pro is an enhanced instance of SnapPass used to send sensitive information and
+        <p className="text-sm leading-relaxed text-muted">
+          SnapPro.app is an enhanced instance of SnapPass used to send sensitive information and
           files. Attach up to {MAX_FILE_COUNT} files, {formatBytesLabel(MAX_TOTAL_SIZE_BYTES)} in
           total. Opening the link works once. Notes are erased immediately, and files stay
           available to download for {DOWNLOAD_WINDOW_LABEL}.
