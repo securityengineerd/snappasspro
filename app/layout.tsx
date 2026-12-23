@@ -19,10 +19,37 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const SITE_TITLE = "SnapPro.app — One-time encrypted sharing";
+const SITE_DESCRIPTION =
+  "Securely share notes and files (up to 10 files, 1 GB total) with one-time encrypted links. Encrypted in your browser; the decryption key never reaches the server.";
+const OG_IMAGE = {
+  url: "/og-image.png",
+  width: 1200,
+  height: 630,
+  alt: "SnapPro.app — One-time zero-knowledge encrypted sharing",
+};
+
 export const metadata: Metadata = {
-  title: "SnapPro.app — One-time encrypted sharing",
-  description:
-    "Securely share notes and files (up to 10 files, 1 GB total) with one-time encrypted links.",
+  metadataBase: new URL("https://snappro.app"),
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+  applicationName: "SnapPro.app",
+  alternates: { canonical: "/" },
+  openGraph: {
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    url: "https://snappro.app",
+    siteName: "SnapPro.app",
+    type: "website",
+    locale: "en_US",
+    images: [OG_IMAGE],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: [OG_IMAGE.url],
+  },
 };
 
 export default function RootLayout({
