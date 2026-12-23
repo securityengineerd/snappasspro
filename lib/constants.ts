@@ -1,4 +1,4 @@
-export const REDIS_PREFIX = "secure-share:";
+export const REDIS_PREFIX = "snappro:";
 
 export const TTL_OPTIONS = [
   { label: "1 hour", value: 3600 },

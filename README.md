@@ -1,4 +1,4 @@
-# Secure Share
+# SnapPro.app
 
 A Snappass-inspired web application for one-time, zero-knowledge sharing of credentials, credit card details, and files.
 

@@ -329,7 +329,7 @@ export function RevealPanel({ token }: RevealPanelProps) {
   return (
     <Card className="w-full max-w-xl text-center">
       <Lock className="mx-auto h-10 w-10 text-foreground" />
-      <h2 className="mt-4 text-xl font-semibold text-foreground">Secure share ready</h2>
+      <h2 className="mt-4 text-xl font-semibold text-foreground">SnapPro.app share ready</h2>
       <p className="mt-2 text-sm text-muted">
         Someone shared sensitive information with you. Reveal it once. The link will not open
         again. Any files can be downloaded for {DOWNLOAD_WINDOW_LABEL} after that.

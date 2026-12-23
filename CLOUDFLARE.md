@@ -1,4 +1,4 @@
-# Deploy Secure Share to Cloudflare Workers (`snappro.app`)
+# Deploy SnapPro.app to Cloudflare Workers (`snappro.app`)
 
 This app runs on Cloudflare Workers with:
 
