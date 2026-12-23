@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist_Mono, Titillium_Web } from "next/font/google";
 import Script from "next/script";
 
+import { SiteFooter } from "@/components/SiteFooter";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 import "./globals.css";
@@ -70,6 +71,7 @@ export default function RootLayout({
             <ThemeToggle />
           </header>
           {children}
+          <SiteFooter />
         </div>
       </body>
     </html>
