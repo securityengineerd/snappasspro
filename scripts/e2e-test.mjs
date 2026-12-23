@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * End-to-end API test for Secure Share.
- * Run from secureshare/: node scripts/e2e-test.mjs
+ * End-to-end API test for SnapPro.app.
+ * Run from the repository root: node scripts/e2e-test.mjs
  * Requires the dev server on :3000 and Redis.
  *
  * Chunk layout must match lib/file-chunks.ts:
@@ -295,7 +295,7 @@ async function testLimits() {
 }
 
 async function main() {
-  console.log(`Testing Secure Share at ${BASE}\n`);
+  console.log(`Testing SnapPro.app at ${BASE}\n`);
   await testNoteShare();
   await testLimits();
   await testMultiFileShare();

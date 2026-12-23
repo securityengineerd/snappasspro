@@ -1,26 +1,34 @@
-type RateLimitEntry = {
-  count: number;
-  resetAt: number;
+const WINDOW_SECONDS = 60;
+
+type RateLimitEnv = {
+  CREATE_RATE_LIMITER?: RateLimit;
+  UPLOAD_RATE_LIMITER?: RateLimit;
+  REVEAL_RATE_LIMITER?: RateLimit;
 };
 
-const buckets = new Map<string, RateLimitEntry>();
+export type RateLimitKind = "create" | "upload" | "reveal";
 
-const WINDOW_MS = 60_000;
-const MAX_REQUESTS = 10;
+function limiterFor(bindings: RateLimitEnv | undefined, kind: RateLimitKind): RateLimit | undefined {
+  if (kind === "create") return bindings?.CREATE_RATE_LIMITER;
+  if (kind === "upload") return bindings?.UPLOAD_RATE_LIMITER;
+  return bindings?.REVEAL_RATE_LIMITER;
+}
 
-export function checkRateLimit(key: string): { allowed: boolean; retryAfter?: number } {
-  const now = Date.now();
-  const entry = buckets.get(key);
-
-  if (!entry || now >= entry.resetAt) {
-    buckets.set(key, { count: 1, resetAt: now + WINDOW_MS });
+export async function checkRateLimit(
+  bindings: RateLimitEnv | undefined,
+  kind: RateLimitKind,
+  key: string,
+): Promise<{ allowed: boolean; retryAfter?: number }> {
+  const limiter = limiterFor(bindings, kind);
+  if (!limiter || typeof limiter.limit !== "function") {
     return { allowed: true };
   }
 
-  if (entry.count >= MAX_REQUESTS) {
-    return { allowed: false, retryAfter: Math.ceil((entry.resetAt - now) / 1000) };
+  try {
+    const { success } = await limiter.limit({ key: `${kind}:${key}` });
+    if (success) return { allowed: true };
+    return { allowed: false, retryAfter: WINDOW_SECONDS };
+  } catch {
+    return { allowed: true };
   }
-
-  entry.count += 1;
-  return { allowed: true };
 }

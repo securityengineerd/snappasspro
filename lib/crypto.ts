@@ -1,8 +1,14 @@
+import { NOTE_AAD } from "./constants";
+
 export type EncryptedPayload = {
   ciphertext: string;
   iv: string;
   key: string;
 };
+
+function aadBytes(additionalData: string): BufferSource {
+  return new TextEncoder().encode(additionalData) as BufferSource;
+}
 
 function bufferToBase64Url(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -50,13 +56,18 @@ export async function encryptData(data: string | ArrayBuffer): Promise<Encrypted
 export async function encryptWithKey(
   data: string | ArrayBuffer,
   keyBase64Url: string,
+  additionalData = NOTE_AAD,
 ): Promise<EncryptedPayload> {
   const cryptoKey = await importEncryptionKey(keyBase64Url);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const plaintext =
     typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data);
 
-  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, cryptoKey, plaintext);
+  const encrypted = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: aadBytes(additionalData) },
+    cryptoKey,
+    plaintext,
+  );
 
   return {
     ciphertext: bufferToBase64Url(encrypted),
@@ -69,10 +80,15 @@ export async function decryptData(
   ciphertext: string,
   iv: string,
   key: string,
+  additionalData = NOTE_AAD,
 ): Promise<ArrayBuffer> {
   const cryptoKey = await importEncryptionKey(key);
   const decrypted = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: new Uint8Array(base64UrlToBuffer(iv)) },
+    {
+      name: "AES-GCM",
+      iv: new Uint8Array(base64UrlToBuffer(iv)),
+      additionalData: aadBytes(additionalData),
+    },
     cryptoKey,
     base64UrlToBuffer(ciphertext),
   );
@@ -83,8 +99,9 @@ export async function decryptToString(
   ciphertext: string,
   iv: string,
   key: string,
+  additionalData = NOTE_AAD,
 ): Promise<string> {
-  const decrypted = await decryptData(ciphertext, iv, key);
+  const decrypted = await decryptData(ciphertext, iv, key, additionalData);
   return new TextDecoder().decode(decrypted);
 }
 
@@ -98,6 +115,21 @@ export function getKeyFromFragment(): string | null {
   const hash = window.location.hash;
   if (!hash || hash.length <= 1) return null;
   return hash.slice(1);
+}
+
+export function isValidEncryptionKey(value: string | null | undefined): value is string {
+  if (!value) return false;
+  try {
+    return base64UrlToBytes(value).byteLength === 32;
+  } catch {
+    return false;
+  }
+}
+
+export function clearKeyFragment(): void {
+  if (typeof window === "undefined") return;
+  const url = `${window.location.pathname}${window.location.search}`;
+  window.history.replaceState(window.history.state, "", url);
 }
 
 export function base64UrlToBytes(value: string): Uint8Array {

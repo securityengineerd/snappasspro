@@ -12,7 +12,6 @@ import { Card } from "@/components/ui/Card";
 import { Textarea } from "@/components/ui/Textarea";
 import {
   DEFAULT_TTL,
-  DOWNLOAD_WINDOW_LABEL,
   MAX_FILE_COUNT,
   MAX_TOTAL_SIZE_BYTES,
 } from "@/lib/constants";
@@ -171,12 +170,13 @@ export function ShareForm() {
   return (
     <Card className="w-full">
       <div className="mb-5">
-        <h1 className="text-lg font-semibold tracking-tight text-foreground">SnapPass Pro</h1>
-        <p className="mt-2 text-sm leading-relaxed text-muted">
-          SnapPass Pro is an enhanced instance of SnapPass used to send sensitive information and
-          files. Attach up to {MAX_FILE_COUNT} files, {formatBytesLabel(MAX_TOTAL_SIZE_BYTES)} in
-          total. Opening the link works once. Notes are erased immediately, and files stay
-          available to download for {DOWNLOAD_WINDOW_LABEL}.
+        <p className="text-sm leading-relaxed text-muted">
+          SnapPro.app is a one-time, zero-knowledge sharing tool for sending sensitive notes and
+          files (an enhanced instance of SnapPass). Everything is encrypted in your browser before
+          upload so the server only ever stores ciphertext, and the decryption key stays in the URL
+          fragment without touching the server. You can attach up to 10 files (1 GB total) to a
+          single-use link; once opened, notes are erased immediately and attached files remain
+          downloadable for 6 hours.
         </p>
       </div>
 

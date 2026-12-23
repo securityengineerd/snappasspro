@@ -1,4 +1,4 @@
-# Secure Share
+# SnapPro.app
 
 A Snappass-inspired web application for one-time, zero-knowledge sharing of credentials, credit card details, and files.
 
@@ -9,56 +9,47 @@ A Snappass-inspired web application for one-time, zero-knowledge sharing of cred
 - **Notes and files** — A secret note, up to 10 files, or both. Files can total 1 GB.
 - **TTL expiry** — Unopened links expire after 1 hour, 1 day, or 1 week. After a file share is opened, the files can be downloaded for 6 hours.
 
-## Quick start
+## Cloudflare Workers (`snappro.app`)
 
-### Prerequisites
-
-- Node.js 20+
-- Redis (local or via Docker)
-
-### Local development
+Production is designed to run on Cloudflare Workers with SQLite Durable Objects and R2. See [CLOUDFLARE.md](./CLOUDFLARE.md) for `cf` CLI bucket creation, deploy commands, and Analytics Engine queries.
 
 ```bash
-cp .env.example .env.local
 npm install
-npm run dev
+npm run dev:vinext
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
-
-### Docker
-
-The Docker stack runs the app, Redis, and an HAProxy TLS proxy. Before starting it:
-
-1. Set `APP_HOSTNAME` in `.env.local` to the public hostname you serve from (for example `snappass.example.com`). HAProxy only answers requests for that `Host` header and returns `421` for anything else.
-2. Put your certificate and private key at `certs/server.pem` and `certs/server-key.pem` (the `certs/` folder is git-ignored).
-3. Start the stack, passing `.env.local` so Compose can read `APP_HOSTNAME`:
+Open [http://localhost:3001](http://localhost:3001).
 
 ```bash
-docker compose --env-file .env.local up --build -d
+npm run typecheck
+npm test
+npm run build:vinext
 ```
 
-If `APP_HOSTNAME` is missing, Compose stops with an error instead of starting. Use the same `--env-file .env.local` flag on later `docker compose` commands that change or recreate services (or `export COMPOSE_ENV_FILES=.env.local` once per shell).
+Create the R2 bucket and deploy only after `snappro.app` is on Cloudflare DNS:
 
-## Environment variables
+```bash
+npx cf auth login
+npx cf r2 buckets create --name snappasspro-shares
+npm run build:vinext
+npx cf deploy --dry-run
+npx cf deploy
+```
 
-| Variable | Default | Description |
-|---|---|---|
-| `REDIS_URL` | — | Redis connection URL (overrides host/port) |
-| `REDIS_HOST` | `localhost` | Redis host |
-| `REDIS_PORT` | `6379` | Redis port |
-| `REDIS_DB` | `0` | Redis database number |
-| `STORAGE_DIR` | `./storage` | Directory for encrypted file blobs |
-| `APP_URL` | — | Public app URL (optional) |
-| `APP_HOSTNAME` | — | Docker only: public hostname HAProxy serves, no scheme or port (required by `docker-compose.yml`) |
+## Legacy Docker
+
+The Docker stack remains in the tree for the previous Redis + local-disk layout. New development should use the Workers path above.
 
 ## Security model
 
-1. Sender's browser generates a random AES-256-GCM key and encrypts the note.
-2. Each file is encrypted in 8 MB chunks (12-byte IV plus ciphertext). Only ciphertext is uploaded. File names stay inside the encrypted note; the server stores sizes so it can enforce the 10-file, 1 GB limit.
+1. Sender's browser generates a random AES-256-GCM key and encrypts the note with AAD `snappro|v2|note`.
+2. Each file is encrypted in 8 MB chunks (12-byte IV plus ciphertext) with AAD `snappro|v2|chunk|{fileIndex}|{chunkIndex}|{chunkCount}`. Only ciphertext is uploaded. File names stay inside the encrypted note; the server stores sizes so it can enforce the 10-file, 1 GB limit. File uploads also require the one-time `X-Upload-Secret` returned at creation.
 3. The share link is `{origin}/s/{token}#{key}` — the fragment is not sent to the server per RFC 3986.
-4. Recipient clicks reveal → the server returns the encrypted note once and deletes the share record. File ciphertext is streamed with a short-lived download ticket and removed after 6 hours.
-5. Recipient's browser decrypts locally using the key from the URL fragment.
+4. The recipient page checks that the fragment is a 32-byte key before calling reveal, so a truncated link does not burn the share.
+5. Recipient clicks reveal → the server returns the encrypted note once and deletes the share record. File ciphertext is streamed with a short-lived download ticket and removed after 6 hours.
+6. Recipient's browser decrypts locally using the key from the URL fragment, then clears the fragment from the address bar.
+
+Anonymous usage metrics are written on the server to Workers Analytics Engine. They never include share tokens, URL paths, keys, filenames, IPs, cookies, or secret content.
 
 ## API
 

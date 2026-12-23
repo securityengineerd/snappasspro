@@ -1,5 +1,9 @@
-import { FILE_CHUNK_BYTES } from "@/lib/constants";
+import { FILE_CHUNK_BYTES, chunkAad } from "@/lib/constants";
 import { importEncryptionKey } from "@/lib/crypto";
+
+function aadBytes(fileIndex: number, chunkIndex: number, chunkCount: number): Uint8Array {
+  return new TextEncoder().encode(chunkAad(fileIndex, chunkIndex, chunkCount));
+}
 
 export function chunkCountFor(size: number): number {
   if (size <= 0) return 0;
@@ -28,10 +32,24 @@ export function encryptedFileBytes(size: number): number {
   return total;
 }
 
-export async function encryptPlainChunk(plain: Uint8Array, key: CryptoKey): Promise<Uint8Array> {
+export async function encryptPlainChunk(
+  plain: Uint8Array,
+  key: CryptoKey,
+  fileIndex: number,
+  chunkIndex: number,
+  chunkCount: number,
+): Promise<Uint8Array> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encrypted = new Uint8Array(
-    await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain as BufferSource),
+    await crypto.subtle.encrypt(
+      {
+        name: "AES-GCM",
+        iv,
+        additionalData: aadBytes(fileIndex, chunkIndex, chunkCount) as BufferSource,
+      },
+      key,
+      plain as BufferSource,
+    ),
   );
   const record = new Uint8Array(iv.byteLength + encrypted.byteLength);
   record.set(iv, 0);
@@ -39,14 +57,24 @@ export async function encryptPlainChunk(plain: Uint8Array, key: CryptoKey): Prom
   return record;
 }
 
-export async function decryptRecord(record: Uint8Array, key: CryptoKey): Promise<Uint8Array> {
+export async function decryptRecord(
+  record: Uint8Array,
+  key: CryptoKey,
+  fileIndex: number,
+  chunkIndex: number,
+  chunkCount: number,
+): Promise<Uint8Array> {
   if (record.byteLength <= 12 + 16) {
     throw new Error("Encrypted chunk is truncated.");
   }
   const iv = record.subarray(0, 12);
   const ciphertext = record.subarray(12);
   const plain = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: iv as BufferSource },
+    {
+      name: "AES-GCM",
+      iv: iv as BufferSource,
+      additionalData: aadBytes(fileIndex, chunkIndex, chunkCount) as BufferSource,
+    },
     key,
     ciphertext as BufferSource,
   );
@@ -99,6 +127,7 @@ export async function decryptFileStream(
   stream: ReadableStream<Uint8Array>,
   plainSize: number,
   keyBase64Url: string,
+  fileIndex: number,
   onProgress?: (ratio: number) => void,
 ): Promise<Blob> {
   const key = await importEncryptionKey(keyBase64Url);
@@ -106,6 +135,8 @@ export async function decryptFileStream(
   const buffer = new ByteBuffer();
   const parts: BlobPart[] = [];
   let remaining = plainSize;
+  const chunkCount = chunkCountFor(plainSize);
+  let chunkIndex = 0;
 
   try {
     while (remaining > 0) {
@@ -116,7 +147,14 @@ export async function decryptFileStream(
         if (done || !value) throw new Error("Encrypted file ended early.");
         buffer.push(value);
       }
-      const plain = await decryptRecord(buffer.take(recordLen), key);
+      const plain = await decryptRecord(
+        buffer.take(recordLen),
+        key,
+        fileIndex,
+        chunkIndex,
+        chunkCount,
+      );
+      chunkIndex += 1;
       if (plain.byteLength !== plainLen) {
         throw new Error("Decrypted chunk has an unexpected size.");
       }
